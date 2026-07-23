@@ -1,5 +1,8 @@
-import React, { useState, useMemo } from "react";
-import { ShieldAlert, ShieldCheck, Radio, Target, Crosshair, X, Check, ChevronRight } from "lucide-react";
+import React, { useState, useMemo, useRef } from "react";
+import { X, ChevronRight, Upload, RotateCcw, AlertTriangle, Download } from "lucide-react";
+import { SEVERITY, DEFAULT_SEVERITY, severityColor } from "./lib/constants.js";
+import { layerNodes, findPaths, validateFindingsFile } from "./lib/graph.js";
+import demoData from "./data/demoFindings.json";
 
 const COLORS = {
   bg: "#0B141B",
@@ -13,87 +16,59 @@ const COLORS = {
   textFaint: "#4A5A66",
   accent: "#3DDBD9",
   accentDim: "#3DDBD933",
-  critical: "#FF5C5C",
-  high: "#FFA53E",
-  medium: "#F2D673",
+  warn: "#FFA53E",
   safe: "#5FBF8F",
 };
-
-const SEV_COLOR = { critical: COLORS.critical, high: COLORS.high, medium: COLORS.medium };
-const SEV_LABEL = { critical: "Critical", high: "High", medium: "Medium" };
-
-const NODES = [
-  { id: "e1", tier: 0, x: 90, y: 90, label: "Exposed RDP :3389", type: "entry", severity: "critical", desc: "Remote desktop port reachable from the internet with no MFA.", predicted: "Credential brute force", confidence: 91, remediation: "Restrict RDP to VPN-only access and enforce MFA." },
-  { id: "e2", tier: 0, x: 90, y: 300, label: "Public S3 bucket", type: "entry", severity: "high", desc: "Storage bucket misconfigured with public list/read access.", predicted: "Bulk object enumeration", confidence: 84, remediation: "Set bucket policy to private, enable access logging." },
-  { id: "e3", tier: 0, x: 90, y: 510, label: "Phishing-prone users", type: "entry", severity: "medium", desc: "Recent simulated phishing test showed a high click-through rate.", predicted: "Malicious macro delivery", confidence: 67, remediation: "Enroll flagged users in targeted awareness training." },
-
-  { id: "a1", tier: 1, x: 300, y: 90, label: "RDP session hijacked", type: "vuln", severity: "critical", desc: "Weak local admin password allowed brute-force login success.", predicted: "Lateral pivot via SMB", confidence: 88, remediation: "Rotate local admin credentials, enable account lockout." },
-  { id: "a2", tier: 1, x: 300, y: 300, label: "Leaked API key found", type: "vuln", severity: "critical", desc: "An access key with broad IAM scope was left in a bucket object.", predicted: "CI/CD runner takeover", confidence: 82, remediation: "Revoke key, scope future keys to least privilege." },
-  { id: "a3", tier: 1, x: 300, y: 510, label: "Macro executed", type: "vuln", severity: "medium", desc: "A user opened an attachment that ran a malicious macro.", predicted: "Credential cache dump", confidence: 61, remediation: "Block macros from internet-sourced documents by policy." },
-
-  { id: "b1", tier: 2, x: 510, y: 90, label: "Unpatched SMB jump host", type: "pivot", severity: "critical", desc: "Jump host missing a patch for a known remote-execution flaw.", predicted: "Domain credential harvesting", confidence: 85, remediation: "Apply pending SMB security patch, isolate jump host segment." },
-  { id: "b2", tier: 2, x: 510, y: 300, label: "Overprivileged CI/CD runner", type: "pivot", severity: "high", desc: "Build runner's IAM role can assume higher-privilege cloud roles.", predicted: "IAM role chaining", confidence: 79, remediation: "Trim runner IAM policy to only the roles builds require." },
-  { id: "b3", tier: 2, x: 510, y: 510, label: "Cached domain creds", type: "pivot", severity: "high", desc: "Stale cached domain credentials found on the compromised workstation.", predicted: "Kerberoasting attempt", confidence: 73, remediation: "Force credential cache clear, shorten cache lifetime." },
-
-  { id: "c1", tier: 3, x: 720, y: 190, label: "Domain admin via Kerberoasting", type: "privesc", severity: "critical", desc: "Weak service account password crackable offline from a ticket request.", predicted: "Full domain compromise", confidence: 90, remediation: "Rotate service account to a long random password, enable AES." },
-  { id: "c2", tier: 3, x: 720, y: 410, label: "Cloud admin via role chaining", type: "privesc", severity: "critical", desc: "Chained role assumptions reach an account with org-wide admin scope.", predicted: "Full tenant compromise", confidence: 86, remediation: "Add permission boundaries, alert on cross-role assumption chains." },
-
-  { id: "d1", tier: 4, x: 930, y: 130, label: "Customer PII database", type: "target", severity: "critical", desc: "Crown jewel asset: primary customer records store.", predicted: "Bulk data exfiltration", confidence: 94, remediation: "N/A — protect by closing upstream paths." },
-  { id: "d2", tier: 4, x: 930, y: 400, label: "Production secrets vault", type: "target", severity: "critical", desc: "Crown jewel asset: holds production credentials and signing keys.", predicted: "Secrets exfiltration, full compromise", confidence: 92, remediation: "N/A — protect by closing upstream paths." },
-];
-
-const EDGES = [
-  ["e1", "a1"], ["e2", "a2"], ["e3", "a3"],
-  ["a1", "b1"], ["a2", "b2"], ["a3", "b3"],
-  ["b1", "c1"], ["b3", "c1"], ["b2", "c2"],
-  ["c1", "d1"], ["c1", "d2"], ["c2", "d2"],
-];
-
-const PATHS = [
-  { id: "p1", name: "RDP brute force \u2192 domain admin \u2192 customer PII", nodes: ["e1", "a1", "b1", "c1", "d1"], risk: 92 },
-  { id: "p2", name: "Bucket key leak \u2192 role chaining \u2192 secrets vault", nodes: ["e2", "a2", "b2", "c2", "d2"], risk: 87 },
-  { id: "p3", name: "Phishing \u2192 cached creds \u2192 domain admin \u2192 secrets vault", nodes: ["e3", "a3", "b3", "c1", "d2"], risk: 78 },
-];
-
-const nodeById = Object.fromEntries(NODES.map((n) => [n.id, n]));
 
 function edgeKey(a, b) {
   return a + "->" + b;
 }
 
-export default function AttackPathVisualizer() {
+export default function App() {
+  const [findings, setFindings] = useState(demoData.findings);
+  const [relationships, setRelationships] = useState(demoData.relationships);
+  const [source, setSource] = useState(demoData.source || "demo data");
   const [selectedNode, setSelectedNode] = useState(null);
   const [selectedPath, setSelectedPath] = useState(null);
   const [remediated, setRemediated] = useState(new Set());
+  const [importError, setImportError] = useState(null);
+  const fileInputRef = useRef(null);
+
+  const findingById = useMemo(() => Object.fromEntries(findings.map((f) => [f.id, f])), [findings]);
+
+  const layout = useMemo(() => layerNodes(findings, relationships), [findings, relationships]);
+
+  const paths = useMemo(
+    () => findPaths(findings, relationships),
+    [findings, relationships]
+  );
 
   const pathStatus = useMemo(() => {
     const status = {};
-    for (const p of PATHS) {
-      status[p.id] = p.nodes.some((n) => remediated.has(n)) ? "blocked" : "open";
-    }
+    for (const p of paths) status[p.id] = p.nodes.some((n) => remediated.has(n)) ? "blocked" : "open";
     return status;
-  }, [remediated]);
+  }, [paths, remediated]);
 
   const openRisk = useMemo(() => {
-    const open = PATHS.filter((p) => pathStatus[p.id] === "open");
+    const open = paths.filter((p) => pathStatus[p.id] === "open");
     if (open.length === 0) return 0;
     return Math.round(open.reduce((s, p) => s + p.risk, 0) / open.length);
-  }, [pathStatus]);
+  }, [paths, pathStatus]);
 
   const highlightNodeSet = useMemo(() => {
     if (!selectedPath) return null;
-    const p = PATHS.find((p) => p.id === selectedPath);
+    const p = paths.find((p) => p.id === selectedPath);
     return p ? new Set(p.nodes) : null;
-  }, [selectedPath]);
+  }, [selectedPath, paths]);
 
   const highlightEdgeSet = useMemo(() => {
     if (!selectedPath) return null;
-    const p = PATHS.find((p) => p.id === selectedPath);
+    const p = paths.find((p) => p.id === selectedPath);
     if (!p) return null;
     const set = new Set();
     for (let i = 0; i < p.nodes.length - 1; i++) set.add(edgeKey(p.nodes[i], p.nodes[i + 1]));
     return set;
-  }, [selectedPath]);
+  }, [selectedPath, paths]);
 
   function toggleRemediated(id) {
     setRemediated((prev) => {
@@ -104,54 +79,122 @@ export default function AttackPathVisualizer() {
     });
   }
 
-  const selected = selectedNode ? nodeById[selectedNode] : null;
-  const critCount = NODES.filter((n) => n.severity === "critical" && !remediated.has(n.id)).length;
-  const openPaths = PATHS.filter((p) => pathStatus[p.id] === "open").length;
+  function handleImportClick() {
+    fileInputRef.current?.click();
+  }
+
+  function handleFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result));
+        const errors = validateFindingsFile(data);
+        if (errors.length) {
+          setImportError(errors.slice(0, 4).join(" "));
+          return;
+        }
+        setFindings(data.findings);
+        setRelationships(data.relationships);
+        setSource(data.source || file.name);
+        setSelectedNode(null);
+        setSelectedPath(null);
+        setRemediated(new Set());
+        setImportError(null);
+      } catch (err) {
+        setImportError("Could not parse this file as JSON: " + err.message);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  }
+
+  function loadDemo() {
+    setFindings(demoData.findings);
+    setRelationships(demoData.relationships);
+    setSource(demoData.source || "demo data");
+    setSelectedNode(null);
+    setSelectedPath(null);
+    setRemediated(new Set());
+    setImportError(null);
+  }
+
+  function downloadExample() {
+    const blob = new Blob([JSON.stringify(demoData, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "example-findings.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const selected = selectedNode ? findingById[selectedNode] : null;
+  const critCount = findings.filter((n) => n.severity === "critical" && !remediated.has(n.id)).length;
+  const openPaths = paths.filter((p) => pathStatus[p.id] === "open").length;
 
   return (
     <div style={{ background: COLORS.bg, minHeight: "100vh", fontFamily: "'IBM Plex Sans', sans-serif", color: COLORS.textPrimary, padding: "28px" }}>
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
         * { box-sizing: border-box; }
-        @keyframes sweep { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         @keyframes pulseGlow { 0%,100% { opacity: 0.55; } 50% { opacity: 1; } }
         @keyframes dashFlow { to { stroke-dashoffset: -24; } }
-        .sweepWrap { animation: sweep 14s linear infinite; transform-origin: center; }
         .pulseCrit circle.ring { animation: pulseGlow 1.8s ease-in-out infinite; }
         .flowEdge { stroke-dasharray: 6 6; animation: dashFlow 1.1s linear infinite; }
         @media (prefers-reduced-motion: reduce) {
-          .sweepWrap { animation: none; }
           .pulseCrit circle.ring { animation: none; }
           .flowEdge { animation: none; }
         }
         .nodeGroup { cursor: pointer; }
         .pathRow:hover { border-color: ${COLORS.borderStrong} !important; }
+        .toolbarBtn { display: flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 7px 11px; border-radius: 6px; cursor: pointer; font-family: 'IBM Plex Mono', monospace; border: 1px solid ${COLORS.border}; background: ${COLORS.panel2}; color: ${COLORS.textMuted}; }
+        .toolbarBtn:hover { border-color: ${COLORS.borderStrong}; color: ${COLORS.textPrimary}; }
       `}</style>
 
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: "22px", flexWrap: "wrap", gap: "16px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: "14px", flexWrap: "wrap", gap: "16px" }}>
         <div>
           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: "12px", letterSpacing: "2px", color: COLORS.accent, marginBottom: "6px" }}>
-            ATTACK SURFACE // SIMULATED SCAN
+            ATTACK SURFACE // {source.toUpperCase()}
           </div>
           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: "22px", fontWeight: 600 }}>Attack path visualizer</div>
           <div style={{ fontSize: "13px", color: COLORS.textMuted, marginTop: "4px" }}>
-            Demo data \u2014 illustrates chained exploit paths from entry points to crown-jewel assets.
+            Import your own findings, or explore the bundled demo data below.
           </div>
         </div>
         <div style={{ display: "flex", gap: "14px" }}>
-          <StatCard label="Composite risk" value={openRisk} accent={openRisk > 80 ? COLORS.critical : openRisk > 60 ? COLORS.high : COLORS.safe} />
-          <StatCard label="Open critical vulns" value={critCount} accent={COLORS.critical} />
-          <StatCard label="Active predicted paths" value={openPaths + " / " + PATHS.length} accent={COLORS.accent} />
+          <StatCard label="Composite risk" value={openRisk} accent={openRisk > 80 ? COLORS.warn : openRisk > 60 ? "#FF5C5C" : COLORS.safe} />
+          <StatCard label="Open critical vulns" value={critCount} accent="#FF5C5C" />
+          <StatCard label="Active predicted paths" value={openPaths + " / " + paths.length} accent={COLORS.accent} />
         </div>
       </div>
 
+      <div style={{ display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap" }}>
+        <input ref={fileInputRef} type="file" accept="application/json,.json" onChange={handleFile} style={{ display: "none" }} />
+        <button className="toolbarBtn" onClick={handleImportClick}><Upload size={13} /> Import findings JSON</button>
+        <button className="toolbarBtn" onClick={loadDemo}><RotateCcw size={13} /> Load demo data</button>
+        <button className="toolbarBtn" onClick={downloadExample}><Download size={13} /> Download example format</button>
+      </div>
+
+      {importError && (
+        <div style={{ display: "flex", gap: "8px", alignItems: "flex-start", background: "#3A1F1F", border: "1px solid #5C2E2E", color: "#FFB4B4", borderRadius: "6px", padding: "10px 12px", fontSize: "12px", marginBottom: "14px" }}>
+          <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: "1px" }} />
+          <div>Import failed: {importError} See docs/FINDINGS_FORMAT.md for the expected shape.</div>
+        </div>
+      )}
+      {layout.cyclic && (
+        <div style={{ display: "flex", gap: "8px", alignItems: "flex-start", background: "#3A311A", border: "1px solid #5C4E2E", color: "#F2D673", borderRadius: "6px", padding: "10px 12px", fontSize: "12px", marginBottom: "14px" }}>
+          <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: "1px" }} />
+          <div>This dataset contains a relationship cycle. Layout for the affected nodes is a best-effort fallback, not a precise attack order.</div>
+        </div>
+      )}
+
       <div style={{ display: "grid", gridTemplateColumns: "260px 1fr 300px", gap: "16px" }}>
-        {/* Left: asset list */}
-        <div style={{ background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: "8px", padding: "14px" }}>
-          <SectionLabel>Discovered assets</SectionLabel>
+        <div style={{ background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: "8px", padding: "14px", maxHeight: "640px", overflowY: "auto" }}>
+          <SectionLabel>Discovered assets ({findings.length})</SectionLabel>
           <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "10px" }}>
-            {NODES.map((n) => (
+            {findings.map((n) => (
               <div
                 key={n.id}
                 onClick={() => setSelectedNode(n.id)}
@@ -163,24 +206,16 @@ export default function AttackPathVisualizer() {
                   opacity: remediated.has(n.id) ? 0.45 : 1,
                 }}
               >
-                <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: remediated.has(n.id) ? COLORS.safe : SEV_COLOR[n.severity], flexShrink: 0 }} />
+                <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: remediated.has(n.id) ? COLORS.safe : severityColor(n.severity), flexShrink: 0 }} />
                 <span style={{ fontSize: "12px", lineHeight: 1.3 }}>{n.label}</span>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Center: graph */}
         <div style={{ background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: "8px", padding: "14px", position: "relative", overflow: "hidden" }}>
-          <SectionLabel>Predicted exploit chain</SectionLabel>
-          <div style={{ position: "relative", height: "16px", marginTop: "10px", fontSize: "11px", color: COLORS.textFaint, fontFamily: "'IBM Plex Mono', monospace" }}>
-            <TierLabel x={90}>Entry</TierLabel>
-            <TierLabel x={300}>Initial access</TierLabel>
-            <TierLabel x={510}>Lateral movement</TierLabel>
-            <TierLabel x={720}>Privilege escalation</TierLabel>
-            <TierLabel x={930}>Crown jewels</TierLabel>
-          </div>
-          <svg viewBox="0 0 1020 600" width="100%" style={{ display: "block", marginTop: "8px" }}>
+          <SectionLabel>Auto-generated exploit chain ({layout.tierCount} stage{layout.tierCount === 1 ? "" : "s"})</SectionLabel>
+          <svg viewBox="0 0 1020 600" width="100%" style={{ display: "block", marginTop: "10px" }}>
             <defs>
               <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M2 1L8 5L2 9" fill="none" stroke={COLORS.borderStrong} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -190,21 +225,15 @@ export default function AttackPathVisualizer() {
               </marker>
             </defs>
 
-            {/* radar sweep, subtle */}
-            <g className="sweepWrap" style={{ transformBox: "fill-box" }} opacity="0.12">
-              <line x1="930" y1="265" x2="930" y2="40" stroke={COLORS.accent} strokeWidth="60" strokeLinecap="round" />
-            </g>
-
-            {/* grid dots */}
             {Array.from({ length: 18 }).map((_, i) =>
               Array.from({ length: 11 }).map((_, j) => (
                 <circle key={i + "-" + j} cx={30 + i * 58} cy={30 + j * 58} r="1" fill={COLORS.grid} />
               ))
             )}
 
-            {/* edges */}
-            {EDGES.map(([from, to]) => {
-              const a = nodeById[from], b = nodeById[to];
+            {layout.edges.map(({ from, to }) => {
+              const a = layout.positions[from], b = layout.positions[to];
+              if (!a || !b) return null;
               const active = highlightEdgeSet && highlightEdgeSet.has(edgeKey(from, to));
               const dimmed = highlightEdgeSet && !active;
               const blocked = remediated.has(from) || remediated.has(to);
@@ -224,12 +253,13 @@ export default function AttackPathVisualizer() {
               );
             })}
 
-            {/* nodes */}
-            {NODES.map((n) => {
+            {findings.map((n) => {
+              const pos = layout.positions[n.id];
+              if (!pos) return null;
               const isSelected = selectedNode === n.id;
               const isRemediated = remediated.has(n.id);
               const dimmed = highlightNodeSet && !highlightNodeSet.has(n.id);
-              const color = isRemediated ? COLORS.safe : SEV_COLOR[n.severity] || COLORS.accent;
+              const color = isRemediated ? COLORS.safe : severityColor(n.severity);
               const isTarget = n.type === "target";
               return (
                 <g
@@ -239,20 +269,20 @@ export default function AttackPathVisualizer() {
                   onClick={() => setSelectedNode(n.id)}
                 >
                   {n.severity === "critical" && !isRemediated && (
-                    <circle className="ring" cx={n.x} cy={n.y} r="20" fill="none" stroke={color} strokeWidth="1" opacity="0.5" />
+                    <circle className="ring" cx={pos.x} cy={pos.y} r="20" fill="none" stroke={color} strokeWidth="1" opacity="0.5" />
                   )}
                   <circle
-                    cx={n.x} cy={n.y} r={isTarget ? 22 : 18}
+                    cx={pos.x} cy={pos.y} r={isTarget ? 22 : 18}
                     fill={COLORS.panel2}
                     stroke={isSelected ? COLORS.accent : color}
                     strokeWidth={isSelected ? 2.5 : isTarget ? 2 : 1.5}
                   />
                   {isRemediated ? (
-                    <path d={`M${n.x - 6} ${n.y} l4 4 l8 -9`} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d={`M${pos.x - 6} ${pos.y} l4 4 l8 -9`} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                   ) : (
-                    <circle cx={n.x} cy={n.y} r="4" fill={color} />
+                    <circle cx={pos.x} cy={pos.y} r="4" fill={color} />
                   )}
-                  <text x={n.x} y={n.y + (isTarget ? 38 : 34)} textAnchor="middle" fontSize="11" fill={dimmed ? COLORS.textFaint : COLORS.textPrimary} fontFamily="'IBM Plex Mono', monospace">
+                  <text x={pos.x} y={pos.y + (isTarget ? 38 : 34)} textAnchor="middle" fontSize="11" fill={dimmed ? COLORS.textFaint : COLORS.textPrimary} fontFamily="'IBM Plex Mono', monospace">
                     {n.label.length > 20 ? n.label.slice(0, 19) + "\u2026" : n.label}
                   </text>
                 </g>
@@ -261,7 +291,6 @@ export default function AttackPathVisualizer() {
           </svg>
         </div>
 
-        {/* Right: detail + paths */}
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           <div style={{ background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: "8px", padding: "14px", minHeight: "180px" }}>
             <SectionLabel>Node detail</SectionLabel>
@@ -275,13 +304,15 @@ export default function AttackPathVisualizer() {
                   <div style={{ fontSize: "13px", fontWeight: 500, lineHeight: 1.3, maxWidth: "200px" }}>{selected.label}</div>
                   <X size={14} color={COLORS.textMuted} style={{ cursor: "pointer", flexShrink: 0 }} onClick={() => setSelectedNode(null)} />
                 </div>
-                <Badge color={remediated.has(selected.id) ? COLORS.safe : SEV_COLOR[selected.severity]} text={remediated.has(selected.id) ? "Remediated" : SEV_LABEL[selected.severity]} />
-                <div style={{ fontSize: "12px", color: COLORS.textMuted, marginTop: "10px", lineHeight: 1.5 }}>{selected.desc}</div>
+                <Badge color={remediated.has(selected.id) ? COLORS.safe : severityColor(selected.severity)} text={remediated.has(selected.id) ? "Remediated" : (SEVERITY[selected.severity]?.label || SEVERITY[DEFAULT_SEVERITY].label)} />
+                <div style={{ fontSize: "12px", color: COLORS.textMuted, marginTop: "10px", lineHeight: 1.5 }}>{selected.description || "No description provided."}</div>
 
                 <div style={{ marginTop: "12px", padding: "10px", background: COLORS.panel2, borderRadius: "6px", border: `1px solid ${COLORS.border}` }}>
                   <div style={{ fontSize: "10px", color: COLORS.accent, fontFamily: "'IBM Plex Mono', monospace", letterSpacing: "1px" }}>PREDICTED NEXT MOVE</div>
-                  <div style={{ fontSize: "12px", marginTop: "4px" }}>{selected.predicted}</div>
-                  <div style={{ fontSize: "11px", color: COLORS.textMuted, marginTop: "3px" }}>Confidence: {selected.confidence}%</div>
+                  <div style={{ fontSize: "12px", marginTop: "4px" }}>{selected.predictedNext || "Not provided in this dataset."}</div>
+                  {typeof selected.confidence === "number" && (
+                    <div style={{ fontSize: "11px", color: COLORS.textMuted, marginTop: "3px" }}>Confidence: {selected.confidence}%</div>
+                  )}
                 </div>
 
                 {selected.type !== "target" && (
@@ -298,7 +329,7 @@ export default function AttackPathVisualizer() {
                     {remediated.has(selected.id) ? "Undo remediation" : "Mark as remediated"}
                   </button>
                 )}
-                {remediated.has(selected.id) && (
+                {remediated.has(selected.id) && selected.remediation && (
                   <div style={{ fontSize: "11px", color: COLORS.textMuted, marginTop: "8px", lineHeight: 1.4 }}>{selected.remediation}</div>
                 )}
               </div>
@@ -306,9 +337,14 @@ export default function AttackPathVisualizer() {
           </div>
 
           <div style={{ background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: "8px", padding: "14px" }}>
-            <SectionLabel>Predicted attack paths</SectionLabel>
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px" }}>
-              {PATHS.map((p) => {
+            <SectionLabel>Predicted attack paths ({paths.length})</SectionLabel>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px", maxHeight: "300px", overflowY: "auto" }}>
+              {paths.length === 0 && (
+                <div style={{ fontSize: "12px", color: COLORS.textMuted, lineHeight: 1.5 }}>
+                  No entry-to-target paths found in this dataset.
+                </div>
+              )}
+              {paths.map((p) => {
                 const blocked = pathStatus[p.id] === "blocked";
                 const isSel = selectedPath === p.id;
                 return (
@@ -324,7 +360,7 @@ export default function AttackPathVisualizer() {
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span style={{ fontSize: "11px", fontFamily: "'IBM Plex Mono', monospace", color: blocked ? COLORS.safe : COLORS.critical }}>
+                      <span style={{ fontSize: "11px", fontFamily: "'IBM Plex Mono', monospace", color: blocked ? COLORS.safe : "#FF5C5C" }}>
                         {blocked ? "BLOCKED" : "RISK " + p.risk}
                       </span>
                       {!blocked && <ChevronRight size={13} color={COLORS.textMuted} />}
@@ -358,10 +394,6 @@ function SectionLabel({ children }) {
       {String(children).toUpperCase()}
     </div>
   );
-}
-
-function TierLabel({ x, children }) {
-  return <div style={{ position: "absolute", left: (x / 1020) * 100 + "%", top: 0, transform: "translateX(-50%)", whiteSpace: "nowrap" }}>{children}</div>;
 }
 
 function Badge({ color, text }) {

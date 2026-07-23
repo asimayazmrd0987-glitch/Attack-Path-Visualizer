@@ -1,33 +1,39 @@
 # Attack Path Visualizer
 
-An interactive graph that renders a predicted exploit chain from
-internet-facing entry points, through lateral movement and privilege
-escalation, to crown-jewel assets — so a security team can see which
-compromises actually matter before deciding what to patch first.
+An interactive graph that computes the predicted exploit chains through
+your environment — from internet-facing entry points, through lateral
+movement and privilege escalation, to crown-jewel assets — so a security
+team can see which findings actually chain into a real risk before
+deciding what to fix first.
 
-This is a **frontend prototype with mock scan data**. It does not run real
-scans, exploits, or network traffic. It's built to demonstrate the UX of a
-continuous attack-path validation tool and to be wired up to a real data
-source later (see [Wiring up real data](#wiring-up-real-data)).
+**This is an early-stage open-source project**, not a finished commercial
+product. It ships with a bundled demo dataset, but it's built to import
+real findings from any scanner via an open JSON format. Read
+[`docs/FINDINGS_FORMAT.md`](docs/FINDINGS_FORMAT.md) before trusting its
+numbers on a real environment — it's explicit about what the risk score is
+and isn't.
 
 ![tech](https://img.shields.io/badge/stack-React%2018%20%2B%20Vite-informational)
+![license](https://img.shields.io/badge/license-MIT-green)
+![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)
+
+> **Note:** This project is early-stage and open to contributions from
+> anyone — security engineers, blue teamers, and developers alike. If
+> you'd like to help (scanner adapters are the most-needed contribution
+> right now), read [CONTRIBUTING.md](CONTRIBUTING.md) and open a PR or
+> issue. No contribution is too small.
 
 ---
 
-## What it shows
+## What it does
 
-| Concept | In this demo |
+| Concept | How it works |
 |---|---|
-| **Tiers** | Entry points -> Initial access -> Lateral movement -> Privilege escalation -> Crown jewels |
-| **Nodes** | Individual assets or findings (an exposed port, a leaked key, an over-privileged role, a target database) |
-| **Edges** | A directed exploit step from one finding to the next |
-| **Predicted paths** | Full entry-to-crown-jewel chains, each with a composite risk score (0-100) |
-| **Severity** | `critical` / `high` / `medium`, color-coded per node |
-| **Remediation** | Marking a node "remediated" recomputes every path that runs through it as `blocked`, and the header risk score updates live |
-
-The point of the remediation toggle is the core value proposition of this
-class of tool: it's not a static report, it's a "what actually breaks the
-attacker's chain if I fix this one thing" simulator.
+| **Findings** | Individual weaknesses — an exposed port, a leaked key, an over-privileged role. You supply these (or use the bundled demo set). |
+| **Relationships** | Directed edges saying "an attacker can get from finding A to finding B." You supply these too. |
+| **Layout** | Computed automatically from relationships — no manual coordinates. See `src/lib/graph.js`. |
+| **Attack paths** | Found automatically by walking every route from an entry point to a crown-jewel target, then ranked by a heuristic risk score. **Not** a verified exploit chain — see [Risk score honesty](#a-note-on-honesty) below. |
+| **Remediation** | Mark a finding remediated and every path through it flips to `BLOCKED` live, recalculating the header's composite risk score. |
 
 ## Quick start
 
@@ -36,130 +42,128 @@ npm install
 npm run dev
 ```
 
-Open the printed local URL (defaults to `http://localhost:5173`).
+Open the printed local URL (defaults to `http://localhost:5173`). It loads
+with bundled demo data — click **Import findings JSON** in the toolbar to
+load your own (see the format doc), or **Download example format** to see
+exactly what's expected.
 
 ```bash
 npm run build      # production build to dist/
 npm run preview    # serve the production build locally
 ```
 
+## Bringing your own data
+
+APV reads an open, tool-agnostic JSON format — full spec in
+[`docs/FINDINGS_FORMAT.md`](docs/FINDINGS_FORMAT.md), example file at
+[`sample-data/example-findings.json`](sample-data/example-findings.json).
+In short:
+
+```json
+{
+  "findings": [
+    { "id": "e1", "label": "Exposed RDP :3389", "type": "entry", "severity": "critical", "confidence": 91 }
+  ],
+  "relationships": [
+    { "from": "e1", "to": "a1" }
+  ]
+}
+```
+
+Write a small export script from your scanner (Nmap, Nessus, Qualys, a
+cloud config tool, or a manual review spreadsheet) that produces this
+shape, and APV handles layout and path-finding for you. See
+[CONTRIBUTING.md](CONTRIBUTING.md) if you build a reusable adapter —
+scanner adapters are the highest-value contribution right now.
+
+## How to read the UI
+
+- **Left — Discovered assets.** Every imported finding, color-coded by
+  severity (critical/high/medium/low).
+- **Center — the graph.** Auto-generated left-to-right by attack depth
+  from entry points to targets. Click any node for detail.
+- **Right — Predicted attack paths.** Every entry-to-target chain APV
+  found, ranked by risk score. Click one to highlight it in the graph.
+- **Mark as remediated** (in the node detail panel) — the core
+  interaction. Simulates "what if I fixed this" and shows which paths die
+  as a result.
+
+## A note on honesty
+
+The risk score is `average(severity weight) * average(confidence) / 100` —
+a simple, transparent triage heuristic, not a verified exploitability
+score. This tool does not execute real exploits or confirm chainability
+the way mature tools like Pentera or Horizon3.ai's NodeZero do. If you
+extend this for production use, keep that distinction visible in the UI —
+see [`docs/FINDINGS_FORMAT.md`](docs/FINDINGS_FORMAT.md#risk-score-and-path-finding)
+for the full reasoning.
+
 ## Project structure
 
 ```
 attack-path-visualizer/
-├── index.html          # Vite entry HTML
+├── index.html
 ├── package.json
 ├── vite.config.js
+├── docs/
+│   └── FINDINGS_FORMAT.md   # the open findings JSON spec
+├── sample-data/
+│   └── example-findings.json
+├── public/
+│   └── favicon.svg
 └── src/
-    ├── main.jsx         # React root mount
-    └── App.jsx          # Everything: data, graph rendering, UI state
+    ├── main.jsx              # React root mount
+    ├── App.jsx                # UI: graph rendering, panels, import/export
+    ├── data/demoFindings.json # bundled demo dataset (in the open format)
+    └── lib/
+        ├── constants.js       # severity colors/weights
+        └── graph.js            # layout + path-finding + validation
 ```
-
-Everything, mock data, SVG graph, side panels, lives in `src/App.jsx` on
-purpose, so the whole demo is legible in one file. Split it up once it grows
-past a prototype (see below).
-
-## How to read the graph
-
-- **Node ring / pulse** critical-severity findings pulse to draw the eye.
-  This is a visual cue only, not a live status feed.
-- **Click a node** (in the graph or the left asset list) to open its detail
-  panel: description, a "predicted next move" with a confidence percentage,
-  and a remediation toggle.
-- **Click a predicted path** in the right-hand list to highlight that
-  specific chain through the graph and dim everything else.
-- **Mark a node as remediated** to see every path through it flip to
-  `BLOCKED` (struck through, dimmed) and watch the composite risk score
-  recalculate from only the still-open paths.
-
-## Data model
-
-All demo data is defined as plain arrays/objects at the top of `App.jsx` —
-no backend, no fetch calls.
-
-```js
-// src/App.jsx
-const NODES = [
-  {
-    id: "e1",                 // unique id, referenced by EDGES and PATHS
-    tier: 0,                  // 0=entry .. 4=crown jewel, controls x-position
-    x: 90, y: 90,              // manual layout coordinates (SVG viewBox 1020x600)
-    label: "Exposed RDP :3389",
-    type: "entry",             // entry | vuln | pivot | privesc | target
-    severity: "critical",      // critical | high | medium
-    desc: "...",                // shown in the detail panel
-    predicted: "Credential brute force",  // model's predicted next step
-    confidence: 91,             // 0-100, shown next to the prediction
-    remediation: "...",         // shown once the node is marked remediated
-  },
-  // ...
-];
-
-const EDGES = [["e1", "a1"], ["a1", "b1"], /* [fromId, toId] */];
-
-const PATHS = [
-  {
-    id: "p1",
-    name: "RDP brute force -> domain admin -> customer PII",
-    nodes: ["e1", "a1", "b1", "c1", "d1"],  // ordered chain, must match EDGES
-    risk: 92,                                // composite risk score, 0-100
-  },
-];
-```
-
-To add a new finding: add a `NODES` entry, connect it with one or more
-`EDGES` tuples, and optionally include it in a `PATHS` chain. Node `x`/`y`
-are placed by hand per tier — there's no auto-layout, so keep new nodes
-within their tier's x-band and pick a free y-slot.
-
-## Wiring up real data
-
-To move this from prototype to something backed by an actual scanner:
-
-1. Replace the hardcoded `NODES` / `EDGES` / `PATHS` arrays with a fetch (or
-   React Query / SWR) call to your scan-results API on mount. Keep the same
-   shape, or add a thin adapter function that maps your scanner's output
-   (e.g. a CVE list plus a graph of lateral-movement edges) into these three
-   arrays.
-2. `tier` and `x`/`y` are currently manual — for real, variable-size scan
-   results, replace manual placement with a layered graph layout (e.g.
-   [dagre](https://github.com/dagrejs/dagre) or
-   [elkjs](https://github.com/kieler/elkjs)) keyed off each node's tier.
-3. `predicted` / `confidence` are illustrative strings in this demo. A real
-   version would come from your prediction model's output — keep the same
-   two fields (`predicted`, `confidence`) so the detail panel needs no
-   changes.
-4. The remediation toggle is local React state (`useState<Set>`). For a
-   multi-user tool, promote it to a mutation against your backend (e.g.
-   `PATCH /findings/:id { status: "remediated" }`) and recompute path status
-   server-side or via a websocket push instead of client-only `useMemo`.
-5. `risk` on each path is a static number in the demo. A real composite
-   score would typically combine exploitability, asset criticality, and
-   exposure — compute it server-side and pass it down rather than
-   hardcoding it client-side.
 
 ## Stack
 
 - [React 18](https://react.dev/) + [Vite](https://vitejs.dev/)
 - [lucide-react](https://lucide.dev/) for icons
-- No CSS framework — inline styles + a small `<style>` block for keyframe
-  animations (radar sweep, pulse, dashed-line flow). No external UI kit
-  dependency to swap out if you replace the visual design.
-- Pure SVG for the graph — no d3/visx/react-flow dependency. Fine at this
-  node count (~16); if you're rendering hundreds of findings, consider
-  [react-flow](https://reactflow.dev/) for virtualization and pan/zoom.
+- No CSS framework — inline styles + a small `<style>` block for
+  animations
+- Pure SVG for the graph — no d3/react-flow dependency. Fine at small-to-
+  medium node counts; for hundreds of findings, consider
+  [react-flow](https://reactflow.dev/) for virtualization and pan/zoom
+  (see [CONTRIBUTING.md](CONTRIBUTING.md))
 
-## Known limitations (by design, for a prototype)
+## Known limitations
 
-- No auto-layout — node positions are hand-placed.
-- No pan/zoom on the graph.
-- No persistence — remediation state resets on page reload.
-- No auth, no multi-tenant concept, no backend.
-- Severity/color is not colorblind-safe on its own (relies on adjacent text
-  labels, not color alone, for the detail panel — but the graph's node ring
-  color is the only signal at a glance; check this before shipping to
-  production).
+- No pan/zoom on the graph yet — large datasets will overflow the canvas.
+- No persistence — imported data and remediation state reset on reload.
+- No backend, auth, or multi-user support — this is a single-session,
+  client-only tool today.
+- Path-finding assumes relationships form a DAG; a cycle triggers a
+  visible warning banner and a best-effort fallback layout rather than a
+  crash.
+- Risk scoring is a heuristic, not a verified model — see above.
+
+Contributions on any of these are very welcome — see
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Contributing
+
+Contributions are welcome, from a typo fix to a full scanner adapter.
+Start here:
+
+1. Read [CONTRIBUTING.md](CONTRIBUTING.md) — it covers local setup, what
+   to prioritize (scanner adapters and layout scaling are the biggest
+   gaps right now), and one important ground rule: if you add a score or
+   prediction, document what it can and can't tell the user, the same
+   way the existing risk score is documented above.
+2. Check open issues for something to pick up, or open a new one to
+   propose an idea before writing a lot of code.
+3. Fork, branch, and open a PR. Small, focused PRs are easier to review
+   than large ones.
+
+If you find a security issue in the tool itself, see the **Security**
+section of [CONTRIBUTING.md](CONTRIBUTING.md) rather than opening a
+public issue with exploit details.
 
 ## License
 
-MIT License
+[MIT](LICENSE)
