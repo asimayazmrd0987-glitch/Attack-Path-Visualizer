@@ -78,23 +78,23 @@ scanner adapters are the highest-value contribution right now.
 
 ## How to read the UI
 
-- **Left — Discovered assets.** Every imported finding, color-coded by
+- **Left —>> Discovered assets.** Every imported finding, color-coded by
   severity (critical/high/medium/low).
-- **Center —> the graph.** Auto-generated left-to-right by attack depth
+- **Center —>> the graph.** Auto-generated left-to-right by attack depth
   from entry points to targets. Click any node for detail.
-- **Right — Predicted attack paths.** Every entry-to-target chain APV
+- **Right —>> Predicted attack paths.** Every entry-to-target chain APV
   found, ranked by risk score. Click one to highlight it in the graph.
-- **Mark as remediated** (in the node detail panel) —> the core
+- **Mark as remediated** (in the node detail panel)—> the core
   interaction. Simulates "what if I fixed this" and shows which paths die
   as a result.
 
 ## A note on honesty
 
-The risk score is `average(severity weight) * average(confidence) / 100` —
+The risk score is `average(severity weight) * average(confidence) / 100`,
 a simple, transparent triage heuristic, not a verified exploitability
 score. This tool does not execute real exploits or confirm chainability
 the way mature tools like Pentera or Horizon3.ai's NodeZero do. If you
-extend this for production use, keep that distinction visible in the UI —
+extend this for production use, keep that distinction visible in the UI,
 see [`docs/FINDINGS_FORMAT.md`](docs/FINDINGS_FORMAT.md#risk-score-and-path-finding)
 for the full reasoning.
 
@@ -133,16 +133,16 @@ attack-path-visualizer/
 
 ## Known limitations
 
-- No pan/zoom on the graph yet —> large datasets will overflow the canvas.
+- No pan/zoom on the graph yet—> large datasets will overflow the canvas.
 - No persistence —> imported data and remediation state reset on reload.
-- No backend, auth, or multi-user support —> this is a single-session,
+- No backend, auth, or multi-user support, this is a single-session,
   client-only tool today.
 - Path-finding assumes relationships form a DAG; a cycle triggers a
   visible warning banner and a best-effort fallback layout rather than a
   crash.
-- Risk scoring is a heuristic, not a verified model —> see above.
+- Risk scoring is a heuristic, not a verified model—> see above.
 
-Contributions on any of these are very welcome — see
+Contributions on any of these are very welcome ==> see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Contributing
