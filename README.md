@@ -1,6 +1,6 @@
 # Attack Path Visualizer
 
-An interactive graph that renders a predicted exploit chain — from
+An interactive graph that renders a predicted exploit chain from
 internet-facing entry points, through lateral movement and privilege
 escalation, to crown-jewel assets — so a security team can see which
 compromises actually matter before deciding what to patch first.
@@ -55,13 +55,13 @@ attack-path-visualizer/
     └── App.jsx          # Everything: data, graph rendering, UI state
 ```
 
-Everything — mock data, SVG graph, side panels — lives in `src/App.jsx` on
+Everything, mock data, SVG graph, side panels, lives in `src/App.jsx` on
 purpose, so the whole demo is legible in one file. Split it up once it grows
 past a prototype (see below).
 
 ## How to read the graph
 
-- **Node ring / pulse** — critical-severity findings pulse to draw the eye.
+- **Node ring / pulse** critical-severity findings pulse to draw the eye.
   This is a visual cue only, not a live status feed.
 - **Click a node** (in the graph or the left asset list) to open its detail
   panel: description, a "predicted next move" with a confidence percentage,
@@ -160,29 +160,6 @@ To move this from prototype to something backed by an actual scanner:
   color is the only signal at a glance; check this before shipping to
   production).
 
-## Deploy
-
-### Push to GitHub
-
-```bash
-git init
-git add .
-git commit -m "Initial commit"
-git branch -M main
-git remote add origin https://github.com/<your-username>/<repo-name>.git
-git push -u origin main
-```
-
-### Deploy on Vercel
-
-1. [vercel.com](https://vercel.com) -> **Add New Project**
-2. Import the GitHub repo you just pushed
-3. Vercel auto-detects Vite - leave defaults:
-   - Build command: `npm run build`
-   - Output directory: `dist`
-4. **Deploy**
-
 ## License
 
-Add a license of your choice before publishing (e.g. MIT) — none is
-specified here.
+MIT License
