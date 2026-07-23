@@ -1,8 +1,8 @@
 # Attack Path Visualizer
 
 An interactive graph that computes the predicted exploit chains through
-your environment — from internet-facing entry points, through lateral
-movement and privilege escalation, to crown-jewel assets — so a security
+your environment, from internet-facing entry points, through lateral
+movement and privilege escalation, to crown-jewel assets, so a security
 team can see which findings actually chain into a real risk before
 deciding what to fix first.
 
@@ -10,7 +10,7 @@ deciding what to fix first.
 product. It ships with a bundled demo dataset, but it's built to import
 real findings from any scanner via an open JSON format. Read
 [`docs/FINDINGS_FORMAT.md`](docs/FINDINGS_FORMAT.md) before trusting its
-numbers on a real environment — it's explicit about what the risk score is
+numbers on a real environment, it's explicit about what the risk score is
 and isn't.
 
 ![tech](https://img.shields.io/badge/stack-React%2018%20%2B%20Vite-informational)
@@ -29,9 +29,9 @@ and isn't.
 
 | Concept | How it works |
 |---|---|
-| **Findings** | Individual weaknesses — an exposed port, a leaked key, an over-privileged role. You supply these (or use the bundled demo set). |
+| **Findings** | Individual weaknesses —> an exposed port, a leaked key, an over-privileged role. You supply these (or use the bundled demo set). |
 | **Relationships** | Directed edges saying "an attacker can get from finding A to finding B." You supply these too. |
-| **Layout** | Computed automatically from relationships — no manual coordinates. See `src/lib/graph.js`. |
+| **Layout** | Computed automatically from relationships —> no manual coordinates. See `src/lib/graph.js`. |
 | **Attack paths** | Found automatically by walking every route from an entry point to a crown-jewel target, then ranked by a heuristic risk score. **Not** a verified exploit chain — see [Risk score honesty](#a-note-on-honesty) below. |
 | **Remediation** | Mark a finding remediated and every path through it flips to `BLOCKED` live, recalculating the header's composite risk score. |
 
@@ -43,7 +43,7 @@ npm run dev
 ```
 
 Open the printed local URL (defaults to `http://localhost:5173`). It loads
-with bundled demo data — click **Import findings JSON** in the toolbar to
+with bundled demo data —>> click **Import findings JSON** in the toolbar to
 load your own (see the format doc), or **Download example format** to see
 exactly what's expected.
 
@@ -54,7 +54,7 @@ npm run preview    # serve the production build locally
 
 ## Bringing your own data
 
-APV reads an open, tool-agnostic JSON format — full spec in
+APV reads an open, tool-agnostic JSON format —>> full spec in
 [`docs/FINDINGS_FORMAT.md`](docs/FINDINGS_FORMAT.md), example file at
 [`sample-data/example-findings.json`](sample-data/example-findings.json).
 In short:
@@ -73,18 +73,18 @@ In short:
 Write a small export script from your scanner (Nmap, Nessus, Qualys, a
 cloud config tool, or a manual review spreadsheet) that produces this
 shape, and APV handles layout and path-finding for you. See
-[CONTRIBUTING.md](CONTRIBUTING.md) if you build a reusable adapter —
+[CONTRIBUTING.md](CONTRIBUTING.md) if you build a reusable adapter,
 scanner adapters are the highest-value contribution right now.
 
 ## How to read the UI
 
 - **Left — Discovered assets.** Every imported finding, color-coded by
   severity (critical/high/medium/low).
-- **Center — the graph.** Auto-generated left-to-right by attack depth
+- **Center —> the graph.** Auto-generated left-to-right by attack depth
   from entry points to targets. Click any node for detail.
 - **Right — Predicted attack paths.** Every entry-to-target chain APV
   found, ranked by risk score. Click one to highlight it in the graph.
-- **Mark as remediated** (in the node detail panel) — the core
+- **Mark as remediated** (in the node detail panel) —> the core
   interaction. Simulates "what if I fixed this" and shows which paths die
   as a result.
 
@@ -133,14 +133,14 @@ attack-path-visualizer/
 
 ## Known limitations
 
-- No pan/zoom on the graph yet — large datasets will overflow the canvas.
-- No persistence — imported data and remediation state reset on reload.
-- No backend, auth, or multi-user support — this is a single-session,
+- No pan/zoom on the graph yet —> large datasets will overflow the canvas.
+- No persistence —> imported data and remediation state reset on reload.
+- No backend, auth, or multi-user support —> this is a single-session,
   client-only tool today.
 - Path-finding assumes relationships form a DAG; a cycle triggers a
   visible warning banner and a best-effort fallback layout rather than a
   crash.
-- Risk scoring is a heuristic, not a verified model — see above.
+- Risk scoring is a heuristic, not a verified model —> see above.
 
 Contributions on any of these are very welcome — see
 [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -150,7 +150,7 @@ Contributions on any of these are very welcome — see
 Contributions are welcome, from a typo fix to a full scanner adapter.
 Start here:
 
-1. Read [CONTRIBUTING.md](CONTRIBUTING.md) — it covers local setup, what
+1. Read [CONTRIBUTING.md](CONTRIBUTING.md), it covers local setup, what
    to prioritize (scanner adapters and layout scaling are the biggest
    gaps right now), and one important ground rule: if you add a score or
    prediction, document what it can and can't tell the user, the same

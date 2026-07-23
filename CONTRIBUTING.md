@@ -1,6 +1,6 @@
 # Contributing to Attack Path Visualizer
 
-Thanks for considering a contribution. This project is early-stage — it
+Thanks for considering a contribution. This project is early-stage, it
 started as a prototype and is moving toward being genuinely useful to blue
 teams, so there's a lot of room to help.
 
