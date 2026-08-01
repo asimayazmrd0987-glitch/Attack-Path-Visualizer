@@ -1,5 +1,6 @@
-# Attack Path Visualizer
-
+<p align="center">
+  <img src="https://readme-typing-svg.demolab.com?font=Fira+Code&size=40&duration=3000&pause=1000&color=FFFFFF&center=true&vCenter=true&width=600&lines=Attack+Path+Visualizer;Building+Real-World+Software;Ship+%7C+Learn+%7C+Grow" alt="Typing SVG" />
+</p>
 An interactive graph that computes the predicted exploit chains through
 your environment, from internet-facing entry points, through lateral
 movement and privilege escalation, to crown-jewel assets, so a security
