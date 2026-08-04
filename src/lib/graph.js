@@ -134,6 +134,46 @@ export function findPaths(findings, relationships, opts = {}) {
   return scored.slice(0, maxPaths);
 }
 
+/**
+ * Calculates graph choke points (bottleneck nodes).
+ * Returns nodes ordered by how many open attack paths they sever
+ * and total risk reduction if remediated.
+ */
+export function findChokePoints(findings, paths, remediated) {
+  const openPaths = paths.filter((p) => !p.nodes.some((nId) => remediated.has(nId)));
+  if (openPaths.length === 0) return [];
+
+  const counts = {};
+  const riskSum = {};
+
+  openPaths.forEach((path) => {
+    // Exclude target nodes from choke points (remediating targets doesn't fix upstream paths)
+    path.nodes.forEach((nId) => {
+      const f = findings.find((item) => item.id === nId);
+      if (f && f.type === "target") return;
+
+      counts[nId] = (counts[nId] || 0) + 1;
+      riskSum[nId] = (riskSum[nId] || 0) + path.risk;
+    });
+  });
+
+  const chokePoints = Object.keys(counts).map((nId) => {
+    const finding = findings.find((item) => item.id === nId);
+    return {
+      id: nId,
+      finding,
+      pathsBlocked: counts[nId],
+      percentageBlocked: Math.round((counts[nId] / openPaths.length) * 100),
+      totalRiskEliminated: riskSum[nId],
+    };
+  });
+
+  // Sort by paths blocked, then total risk eliminated
+  chokePoints.sort((a, b) => b.pathsBlocked - a.pathsBlocked || b.totalRiskEliminated - a.totalRiskEliminated);
+
+  return chokePoints;
+}
+
 /** Minimal shape validation for an imported findings file. Returns a list
  *  of human-readable error strings; empty array means it's valid enough
  *  to render (individual missing optional fields are tolerated). */
@@ -158,3 +198,4 @@ export function validateFindingsFile(data) {
   });
   return errors;
 }
+

@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useRef } from "react";
-import { X, ChevronRight, Upload, RotateCcw, AlertTriangle, Download } from "lucide-react";
-import { SEVERITY, DEFAULT_SEVERITY, severityColor } from "./lib/constants.js";
-import { layerNodes, findPaths, validateFindingsFile } from "./lib/graph.js";
+import { X, ChevronRight, Upload, RotateCcw, AlertTriangle, Download, ShieldCheck, FileText, Crosshair, Filter } from "lucide-react";
+import { SEVERITY, DEFAULT_SEVERITY, severityColor, severitySymbol } from "./lib/constants.js";
+import { layerNodes, findPaths, findChokePoints, validateFindingsFile } from "./lib/graph.js";
+import { parseNmapXml, parseTrivyJson, parseCsvFindings } from "./lib/adapters.js";
 import demoData from "./data/demoFindings.json";
 
 const COLORS = {
@@ -32,15 +33,26 @@ export default function App() {
   const [selectedPath, setSelectedPath] = useState(null);
   const [remediated, setRemediated] = useState(new Set());
   const [importError, setImportError] = useState(null);
+  const [activeTab, setActiveTab] = useState("all"); // all | entry | vuln | pivot | target
   const fileInputRef = useRef(null);
 
   const findingById = useMemo(() => Object.fromEntries(findings.map((f) => [f.id, f])), [findings]);
+
+  const filteredFindings = useMemo(() => {
+    if (activeTab === "all") return findings;
+    return findings.filter((f) => f.type === activeTab);
+  }, [findings, activeTab]);
 
   const layout = useMemo(() => layerNodes(findings, relationships), [findings, relationships]);
 
   const paths = useMemo(
     () => findPaths(findings, relationships),
     [findings, relationships]
+  );
+
+  const chokePoints = useMemo(
+    () => findChokePoints(findings, paths, remediated),
+    [findings, paths, remediated]
   );
 
   const pathStatus = useMemo(() => {
@@ -89,12 +101,27 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const data = JSON.parse(String(reader.result));
-        const errors = validateFindingsFile(data);
-        if (errors.length) {
-          setImportError(errors.slice(0, 4).join(" "));
-          return;
+        const rawContent = String(reader.result).trim();
+        let data;
+
+        if (file.name.endsWith(".xml") || rawContent.startsWith("<")) {
+          data = parseNmapXml(rawContent);
+        } else if (file.name.endsWith(".csv") || (!rawContent.startsWith("{") && rawContent.includes(","))) {
+          data = parseCsvFindings(rawContent);
+        } else {
+          const parsed = JSON.parse(rawContent);
+          if (parsed.Results && Array.isArray(parsed.Results)) {
+            data = parseTrivyJson(parsed);
+          } else {
+            const errors = validateFindingsFile(parsed);
+            if (errors.length) {
+              setImportError(errors.slice(0, 4).join(" "));
+              return;
+            }
+            data = parsed;
+          }
         }
+
         setFindings(data.findings);
         setRelationships(data.relationships);
         setSource(data.source || file.name);
@@ -103,12 +130,13 @@ export default function App() {
         setRemediated(new Set());
         setImportError(null);
       } catch (err) {
-        setImportError("Could not parse this file as JSON: " + err.message);
+        setImportError("Import failed: " + err.message);
       }
     };
     reader.readAsText(file);
     e.target.value = "";
   }
+
 
   function loadDemo() {
     setFindings(demoData.findings);
@@ -192,9 +220,26 @@ export default function App() {
 
       <div style={{ display: "grid", gridTemplateColumns: "260px 1fr 300px", gap: "16px" }}>
         <div style={{ background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: "8px", padding: "14px", maxHeight: "640px", overflowY: "auto" }}>
-          <SectionLabel>Discovered assets ({findings.length})</SectionLabel>
-          <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "10px" }}>
-            {findings.map((n) => (
+          <SectionLabel>Discovered assets ({filteredFindings.length}/{findings.length})</SectionLabel>
+          <div style={{ display: "flex", gap: "4px", marginTop: "8px", marginBottom: "8px", flexWrap: "wrap" }}>
+            {["all", "entry", "vuln", "pivot", "target"].map((t) => (
+              <button
+                key={t}
+                onClick={() => setActiveTab(t)}
+                style={{
+                  padding: "3px 6px", fontSize: "10px", borderRadius: "4px",
+                  background: activeTab === t ? COLORS.accentDim : "transparent",
+                  border: `1px solid ${activeTab === t ? COLORS.accent : COLORS.border}`,
+                  color: activeTab === t ? COLORS.accent : COLORS.textMuted,
+                  cursor: "pointer", fontFamily: "'IBM Plex Mono', monospace"
+                }}
+              >
+                {t.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "6px" }}>
+            {filteredFindings.map((n) => (
               <div
                 key={n.id}
                 onClick={() => setSelectedNode(n.id)}
@@ -206,7 +251,16 @@ export default function App() {
                   opacity: remediated.has(n.id) ? 0.45 : 1,
                 }}
               >
-                <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: remediated.has(n.id) ? COLORS.safe : severityColor(n.severity), flexShrink: 0 }} />
+                <span
+                  title={`${n.severity} severity`}
+                  style={{
+                    fontSize: "10px", width: "12px", height: "12px", display: "inline-flex",
+                    alignItems: "center", justifyContent: "center",
+                    color: remediated.has(n.id) ? COLORS.safe : severityColor(n.severity), flexShrink: 0
+                  }}
+                >
+                  {remediated.has(n.id) ? "✓" : severitySymbol(n.severity)}
+                </span>
                 <span style={{ fontSize: "12px", lineHeight: 1.3 }}>{n.label}</span>
               </div>
             ))}
@@ -280,7 +334,13 @@ export default function App() {
                   {isRemediated ? (
                     <path d={`M${pos.x - 6} ${pos.y} l4 4 l8 -9`} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                   ) : (
-                    <circle cx={pos.x} cy={pos.y} r="4" fill={color} />
+                    <text
+                      x={pos.x} y={pos.y + 4} textAnchor="middle"
+                      fontSize="11" fontWeight="bold" fill={color}
+                      fontFamily="'IBM Plex Mono', monospace"
+                    >
+                      {severitySymbol(n.severity)}
+                    </text>
                   )}
                   <text x={pos.x} y={pos.y + (isTarget ? 38 : 34)} textAnchor="middle" fontSize="11" fill={dimmed ? COLORS.textFaint : COLORS.textPrimary} fontFamily="'IBM Plex Mono', monospace">
                     {n.label.length > 20 ? n.label.slice(0, 19) + "\u2026" : n.label}
@@ -338,7 +398,7 @@ export default function App() {
 
           <div style={{ background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: "8px", padding: "14px" }}>
             <SectionLabel>Predicted attack paths ({paths.length})</SectionLabel>
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px", maxHeight: "300px", overflowY: "auto" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px", maxHeight: "220px", overflowY: "auto" }}>
               {paths.length === 0 && (
                 <div style={{ fontSize: "12px", color: COLORS.textMuted, lineHeight: 1.5 }}>
                   No entry-to-target paths found in this dataset.
@@ -371,6 +431,53 @@ export default function App() {
                   </div>
                 );
               })}
+            </div>
+          </div>
+
+          <div style={{ background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: "8px", padding: "14px" }}>
+            <SectionLabel>High-impact choke points</SectionLabel>
+            <div style={{ fontSize: "11px", color: COLORS.textMuted, marginTop: "4px", marginBottom: "8px" }}>
+              Nodes that block the maximum number of attack paths when remediated:
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: "180px", overflowY: "auto" }}>
+              {chokePoints.length === 0 ? (
+                <div style={{ fontSize: "11px", color: COLORS.safe }}>All identified attack paths are currently remediated!</div>
+              ) : (
+                chokePoints.slice(0, 3).map((cp) => (
+                  <div
+                    key={cp.id}
+                    onClick={() => setSelectedNode(cp.id)}
+                    style={{
+                      padding: "8px", borderRadius: "6px", background: COLORS.panel2,
+                      border: `1px solid ${selectedNode === cp.id ? COLORS.accent : COLORS.border}`,
+                      cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center"
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: "11.5px", fontWeight: 500, color: COLORS.textPrimary }}>
+                        {cp.finding?.label}
+                      </div>
+                      <div style={{ fontSize: "10px", color: COLORS.accent, fontFamily: "'IBM Plex Mono', monospace" }}>
+                        Blocks {cp.pathsBlocked} path{cp.pathsBlocked > 1 ? "s" : ""} ({cp.percentageBlocked}%)
+                      </div>
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleRemediated(cp.id);
+                      }}
+                      style={{
+                        padding: "4px 8px", fontSize: "10px", borderRadius: "4px",
+                        background: remediated.has(cp.id) ? "transparent" : COLORS.accentDim,
+                        border: `1px solid ${COLORS.accent}`, color: COLORS.accent, cursor: "pointer",
+                        fontFamily: "'IBM Plex Mono', monospace"
+                      }}
+                    >
+                      {remediated.has(cp.id) ? "Undo" : "Remediate"}
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
