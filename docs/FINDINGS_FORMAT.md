@@ -114,3 +114,71 @@ your UI — don't let users mistake a heuristic score for a verified one.
 
 See [`sample-data/example-findings.json`](../sample-data/example-findings.json)
 for a complete working example (the same data the demo loads by default).
+
+## Findings Format v2 — conditional edges, identity, exploitability
+
+v2 makes three things explicit that v1 left to guesswork: **who can do what**
+(identity), **what stops an attacker** (controls), and **how likely a step is**
+(data-backed exploitability). v1 files remain valid and load unchanged.
+
+### Top-level additions
+
+```json
+{
+  "schemaVersion": "2.0",
+  "controls": [ { "id": "ctl-mfa", "label": "MFA on VPN", "kind": "mfa", "active": false } ],
+  "findings": [ ... ],
+  "relationships": [ ... ]
+}
+```
+
+| Field | Notes |
+|---|---|
+| `controls` | Compensating controls / environmental modifiers (`waf`, `firewall`, `mfa`, `segmentation`, `patch`, `policy`). `active: true` means deployed in the environment being modelled. |
+
+### Finding additions
+
+| Field | Notes |
+|---|---|
+| `type` | v1 values plus `identity` (users, groups, service accounts, roles, machines). |
+| `kind` | For `identity` nodes: `user` \| `group` \| `service-account` \| `role` \| `machine`. |
+| `attributes` | Machine-readable facts about the node, e.g. `{ "port": 3389, "noMfa": true }`. Edges can `require` these. |
+| `exploitability` | `{ "cvss": 0–10, "epss": 0–1, "exploitPublic": bool, "inTheWild": bool }`. Prefer EPSS where available — it is a measured probability, not an opinion. |
+| `predictedNext` | **Deprecated.** Still accepted, rendered only as an analyst note, never fed into scoring. |
+| `confidence` | Redefined: how sure the *source* is that this observation is true (scan reliability). It is **not** exploit probability. |
+
+### Relationship additions
+
+```json
+{ "from": "n-rdp", "to": "i-svc", "kind": "exploit", "technique": "T1110",
+  "requires": ["noMfa"], "blockedBy": ["ctl-mfa"] }
+```
+
+| Field | Notes |
+|---|---|
+| `kind` | `exploit` \| `privilege` \| `access` \| `lateral`. Privilege/access edges model authorization (ACLs, IAM), not network hops. |
+| `requires` | Attribute keys that must be truthy on either endpoint, else the edge is `unverified` (dotted). |
+| `blockedBy` | Control ids; if any referenced control is `active`, the edge is `blocked` (dashed, excluded from paths). |
+| `probability` | Optional 0–1, data-backed step likelihood. Overrides derivation below. |
+
+### Edge resolution (transparent rules)
+
+1. `blocked` if any `blockedBy` control is active.
+2. else `unverified` if any `requires` fact is absent.
+3. else `live`.
+
+### Risk model v2 (read before trusting)
+
+```
+step p   = edge.probability
+           ?? EPSS(to)                          // measured 30-day exploitation probability
+           ?? 0.7 * cvss(to)/10
+           ?? 0.7 * severityWeight(to)/100      // exploit edges
+           ?? prior(kind): privilege .9, access .95, lateral .8
+path L   = Π step p        (independence assumption — a stated simplification)
+path risk = round(100 * L * severityWeight(target)/100)     // likelihood × impact
+```
+
+This replaces v1's averaging formula. It is still a triage heuristic, not verified
+exploitability — nothing in APV executes exploits. Blast radius of a node =
+severity-weighted share of targets reachable from it over live edges.

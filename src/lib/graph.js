@@ -1,201 +1,163 @@
-import { severityWeight } from "./constants.js";
+// ============================================================
+// src/lib/graph.js — APV engine v2
+// Conditional edges, probabilistic risk (likelihood × impact),
+// blast radius, remediation simulation.
+// Risk model is a transparent triage heuristic — see docs/FINDINGS_FORMAT.md.
+// ============================================================
 
-const CANVAS_LEFT = 90;
-const CANVAS_RIGHT = 940;
-const CANVAS_TOP = 90;
-const CANVAS_BOTTOM = 560;
+export const SEVERITY_WEIGHT = { critical: 100, high: 70, medium: 40, low: 15 };
 
-/**
- * Assigns every finding an (x, y) position automatically, based only on
- * the relationships between findings -- no manual coordinates needed.
- *
- * Tier = longest path distance from an entry point (a node with no
- * incoming edges), computed via Kahn's algorithm. This assumes the
- * relationships form a DAG (attack chains shouldn't loop back on
- * themselves). If a cycle is detected, `cyclic: true` is returned so the
- * UI can warn the user -- affected nodes fall back to tier 0 rather than
- * crashing the layout.
- */
-export function layerNodes(findings, relationships) {
-  const ids = findings.map((f) => f.id);
-  const idSet = new Set(ids);
-  const adj = Object.fromEntries(ids.map((id) => [id, []]));
-  const indeg = Object.fromEntries(ids.map((id) => [id, 0]));
-  const validEdges = [];
+const KIND_PRIOR = { privilege: 0.9, access: 0.95, lateral: 0.8, exploit: 0.6 };
+const MAX_PATHS = 12;
+const MAX_EXPANSIONS = 5000;
 
-  for (const r of relationships) {
-    if (!idSet.has(r.from) || !idSet.has(r.to)) continue; // skip dangling refs
-    adj[r.from].push(r.to);
-    indeg[r.to]++;
-    validEdges.push(r);
-  }
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
 
-  const tier = Object.fromEntries(ids.map((id) => [id, 0]));
-  const indegWork = { ...indeg };
-  const queue = ids.filter((id) => indegWork[id] === 0);
-  let processed = 0;
+export function stepProbability(edge, toNode) {
+  if (typeof edge.probability === 'number') return clamp01(edge.probability);
+  const kind = edge.kind || 'exploit';
+  if (kind !== 'exploit') return KIND_PRIOR[kind] ?? 0.8;
+  const ex = toNode?.exploitability || {};
+  if (typeof ex.epss === 'number') return clamp01(ex.epss);
+  if (typeof ex.cvss === 'number') return clamp01((ex.cvss / 10) * 0.7);
+  return clamp01(((SEVERITY_WEIGHT[toNode?.severity || 'medium'] || 40) / 100) * 0.7);
+}
 
-  while (queue.length) {
-    const n = queue.shift();
-    processed++;
-    for (const m of adj[n]) {
-      tier[m] = Math.max(tier[m], tier[n] + 1);
-      indegWork[m]--;
-      if (indegWork[m] === 0) queue.push(m);
-    }
-  }
+// ---- Resolution: live / unverified / blocked ----------------
+function factHolds(nodes, edge, key) {
+  const a = nodes.get(edge.from)?.attributes || {};
+  const b = nodes.get(edge.to)?.attributes || {};
+  return Boolean(a[key] ?? b[key]);
+}
 
-  const cyclic = processed < ids.length;
-
-  const byTier = {};
-  for (const id of ids) (byTier[tier[id]] ??= []).push(id);
-  const maxTier = Math.max(0, ...Object.keys(byTier).map(Number));
-  const colWidth = maxTier > 0 ? (CANVAS_RIGHT - CANVAS_LEFT) / maxTier : 0;
-
-  const positions = {};
-  for (const [t, nodeIds] of Object.entries(byTier)) {
-    const x = CANVAS_LEFT + colWidth * Number(t);
-    const gap = nodeIds.length > 1 ? (CANVAS_BOTTOM - CANVAS_TOP) / (nodeIds.length - 1) : 0;
-    nodeIds.forEach((id, i) => {
-      positions[id] = {
-        x,
-        y: nodeIds.length === 1 ? (CANVAS_TOP + CANVAS_BOTTOM) / 2 : CANVAS_TOP + gap * i,
-      };
+export function resolveGraph(data) {
+  const nodes = new Map((data.findings || []).map((f) => [f.id, f]));
+  const controls = new Map((data.controls || []).map((c) => [c.id, c]));
+  const edges = (data.relationships || [])
+    .filter((r) => nodes.has(r.from) && nodes.has(r.to))
+    .map((r) => {
+      const blocked = (r.blockedBy || []).some((id) => controls.get(id)?.active);
+      const unverified = !blocked && (r.requires || []).some((k) => !factHolds(nodes, r, k));
+      return { ...r, status: blocked ? 'blocked' : unverified ? 'unverified' : 'live' };
     });
+  return { nodes, controls, edges };
+}
+
+export function classifyEndpoints(nodes, edges) {
+  const live = edges.filter((e) => e.status === 'live');
+  const inDeg = new Map(); const outDeg = new Map();
+  for (const [id] of nodes) { inDeg.set(id, 0); outDeg.set(id, 0); }
+  for (const e of live) { outDeg.set(e.from, outDeg.get(e.from) + 1); inDeg.set(e.to, inDeg.get(e.to) + 1); }
+  const entries = new Set(); const targets = new Set();
+  for (const [id, f] of nodes) {
+    if (f.type === 'entry' || (inDeg.get(id) === 0 && outDeg.get(id) > 0)) entries.add(id);
+    if (f.type === 'target' || (outDeg.get(id) === 0 && inDeg.get(id) > 0)) targets.add(id);
+  }
+  return { entries: [...entries], targets: [...targets] };
+}
+
+// ---- Layout layering (longest-path; cycle-safe) -------------
+export function computeLayers(nodes, edges) {
+  const usable = edges.filter((e) => e.status !== 'blocked');
+  const layer = new Map([...nodes.keys()].map((id) => [id, 0]));
+  const n = layer.size;
+  let cycle = false;
+  for (let i = 0; i < n; i++) {
+    let changed = false;
+    for (const e of usable) {
+      const l = (layer.get(e.from) || 0) + 1;
+      if (l > (layer.get(e.to) || 0)) { layer.set(e.to, l); changed = true; }
+    }
+    if (!changed) break;
+    if (i === n - 1) cycle = true;
+  }
+  return { layers: layer, cycle };
+}
+
+// ---- Path-finding: likelihood × impact ----------------------
+export function findPaths(graph, { maxPaths = MAX_PATHS } = {}) {
+  const { nodes, edges } = graph;
+  const { entries, targets } = classifyEndpoints(nodes, edges);
+  const targetSet = new Set(targets);
+  const adj = new Map();
+  for (const e of edges) {
+    if (e.status !== 'live') continue;
+    if (!adj.has(e.from)) adj.set(e.from, []);
+    adj.get(e.from).push(e);
   }
 
-  return { tier, positions, edges: validEdges, cyclic, tierCount: maxTier + 1 };
+  const paths = [];
+  let expansions = 0;
+
+  const walk = (id, visited, prob, nodeChain, edgeChain) => {
+    if (expansions++ > MAX_EXPANSIONS) return;
+    if (targetSet.has(id) && nodeChain.length > 1) {
+      const impact = (SEVERITY_WEIGHT[nodes.get(id).severity || 'medium'] || 40) / 100;
+      paths.push({
+        nodes: [...nodeChain],
+        edges: [...edgeChain],
+        likelihood: Number(prob.toFixed(3)),
+        risk: Math.round(100 * prob * impact),
+      });
+    }
+    for (const e of adj.get(id) || []) {
+      if (visited.has(e.to)) continue;
+      visited.add(e.to);
+      nodeChain.push(e.to); edgeChain.push({ from: e.from, to: e.to });
+      walk(e.to, visited, prob * stepProbability(e, nodes.get(e.to)), nodeChain, edgeChain);
+      nodeChain.pop(); edgeChain.pop();
+      visited.delete(e.to);
+    }
+  };
+
+  for (const en of entries) walk(en, new Set([en]), 1, [en], []);
+  paths.sort((a, b) => b.risk - a.risk);
+  return { paths: paths.slice(0, maxPaths), entries, targets, truncated: expansions > MAX_EXPANSIONS };
 }
 
-/**
- * Finds candidate attack paths automatically by walking the graph from
- * every entry point (no incoming edges, or explicit type "entry") to
- * every crown-jewel target (no outgoing edges, or explicit type
- * "target"), then scores each path with a simple heuristic.
- *
- * IMPORTANT: `risk` is average-severity-weighted-by-average-confidence,
- * NOT a verified exploitability score. It's meant to rank paths
- * relative to each other for triage, not to be treated as a calibrated
- * probability. See docs/FINDINGS_FORMAT.md.
- */
-export function findPaths(findings, relationships, opts = {}) {
-  const { maxDepth = 8, maxExplored = 8000, maxPaths = 12 } = opts;
-  const byId = Object.fromEntries(findings.map((f) => [f.id, f]));
-  const adj = Object.fromEntries(findings.map((f) => [f.id, []]));
-  const indeg = Object.fromEntries(findings.map((f) => [f.id, 0]));
-  const outdeg = Object.fromEntries(findings.map((f) => [f.id, 0]));
-
-  for (const r of relationships) {
-    if (!(r.from in adj) || !(r.to in adj)) continue;
-    adj[r.from].push(r.to);
-    indeg[r.to]++;
-    outdeg[r.from]++;
+// ---- Blast radius: severity-weighted target reachability ----
+export function blastRadius(graph) {
+  const { nodes, edges } = graph;
+  const { targets } = classifyEndpoints(nodes, edges);
+  const targetSet = new Set(targets);
+  const total = targets.reduce((s, t) => s + (SEVERITY_WEIGHT[nodes.get(t).severity || 'medium'] || 0), 0) || 1;
+  const adj = new Map();
+  for (const e of edges) {
+    if (e.status !== 'live') continue;
+    if (!adj.has(e.from)) adj.set(e.from, []);
+    adj.get(e.from).push(e);
   }
-
-  const entries = findings.filter((f) => f.type === "entry" || indeg[f.id] === 0).map((f) => f.id);
-  const targets = new Set(findings.filter((f) => f.type === "target" || outdeg[f.id] === 0).map((f) => f.id));
-
-  const results = [];
-  let explored = 0;
-
-  function dfs(node, path, visited) {
-    if (explored > maxExplored || path.length > maxDepth) return;
-    explored++;
-    if (targets.has(node) && path.length > 1) {
-      results.push([...path]);
-      return; // stop extending once a crown jewel is reached
+  const out = new Map();
+  for (const [id] of nodes) {
+    const seen = new Set([id]);
+    const stack = [id];
+    let w = 0; const hit = [];
+    while (stack.length) {
+      for (const e of adj.get(stack.pop()) || []) {
+        if (seen.has(e.to)) continue;
+        seen.add(e.to); stack.push(e.to);
+        if (targetSet.has(e.to)) { w += SEVERITY_WEIGHT[nodes.get(e.to).severity || 'medium'] || 0; hit.push(e.to); }
+      }
     }
-    for (const next of adj[node]) {
-      if (visited.has(next)) continue;
-      visited.add(next);
-      path.push(next);
-      dfs(next, path, visited);
-      path.pop();
-      visited.delete(next);
-    }
+    out.set(id, { pct: Math.round((100 * w) / total), targets: hit });
   }
-
-  for (const e of entries) dfs(e, [e], new Set([e]));
-
-  const scored = results.map((nodeIds) => {
-    const nodes = nodeIds.map((id) => byId[id]).filter(Boolean);
-    const sevAvg = nodes.reduce((s, n) => s + severityWeight(n.severity), 0) / nodes.length;
-    const confAvg = nodes.reduce((s, n) => s + (typeof n.confidence === "number" ? n.confidence : 60), 0) / nodes.length;
-    const risk = Math.round(Math.min(100, sevAvg * (confAvg / 100)));
-    return {
-      id: nodeIds.join(">"),
-      nodes: nodeIds,
-      risk,
-      name: nodes.map((n) => n.label).join(" \u2192 "),
-    };
-  });
-
-  scored.sort((a, b) => b.risk - a.risk);
-  return scored.slice(0, maxPaths);
+  return out;
 }
 
-/**
- * Calculates graph choke points (bottleneck nodes).
- * Returns nodes ordered by how many open attack paths they sever
- * and total risk reduction if remediated.
- */
-export function findChokePoints(findings, paths, remediated) {
-  const openPaths = paths.filter((p) => !p.nodes.some((nId) => remediated.has(nId)));
-  if (openPaths.length === 0) return [];
-
-  const counts = {};
-  const riskSum = {};
-
-  openPaths.forEach((path) => {
-    // Exclude target nodes from choke points (remediating targets doesn't fix upstream paths)
-    path.nodes.forEach((nId) => {
-      const f = findings.find((item) => item.id === nId);
-      if (f && f.type === "target") return;
-
-      counts[nId] = (counts[nId] || 0) + 1;
-      riskSum[nId] = (riskSum[nId] || 0) + path.risk;
-    });
-  });
-
-  const chokePoints = Object.keys(counts).map((nId) => {
-    const finding = findings.find((item) => item.id === nId);
-    return {
-      id: nId,
-      finding,
-      pathsBlocked: counts[nId],
-      percentageBlocked: Math.round((counts[nId] / openPaths.length) * 100),
-      totalRiskEliminated: riskSum[nId],
-    };
-  });
-
-  // Sort by paths blocked, then total risk eliminated
-  chokePoints.sort((a, b) => b.pathsBlocked - a.pathsBlocked || b.totalRiskEliminated - a.totalRiskEliminated);
-
-  return chokePoints;
+// ---- Remediation simulation ---------------------------------
+export function simulateRemediation(data, nodeId) {
+  const key = (p) => p.nodes.join('>');
+  const before = findPaths(resolveGraph(data));
+  const pruned = {
+    ...data,
+    findings: (data.findings || []).filter((f) => f.id !== nodeId),
+    relationships: (data.relationships || []).filter((r) => r.from !== nodeId && r.to !== nodeId),
+  };
+  const after = findPaths(resolveGraph(pruned));
+  const surviving = new Set(after.paths.map(key));
+  return {
+    killedPaths: before.paths.filter((p) => !surviving.has(key(p))),
+    riskBefore: before.paths[0]?.risk ?? 0,
+    riskAfter: after.paths[0]?.risk ?? 0,
+  };
 }
-
-/** Minimal shape validation for an imported findings file. Returns a list
- *  of human-readable error strings; empty array means it's valid enough
- *  to render (individual missing optional fields are tolerated). */
-export function validateFindingsFile(data) {
-  const errors = [];
-  if (!data || typeof data !== "object") return ["File is not a JSON object."];
-  if (!Array.isArray(data.findings)) errors.push('Missing or invalid "findings" array.');
-  if (!Array.isArray(data.relationships)) errors.push('Missing or invalid "relationships" array.');
-  if (errors.length) return errors;
-
-  const ids = new Set();
-  data.findings.forEach((f, i) => {
-    if (!f.id) errors.push(`findings[${i}] is missing "id".`);
-    if (!f.label) errors.push(`findings[${i}] is missing "label".`);
-    if (f.id) {
-      if (ids.has(f.id)) errors.push(`Duplicate finding id "${f.id}".`);
-      ids.add(f.id);
-    }
-  });
-  data.relationships.forEach((r, i) => {
-    if (!r.from || !r.to) errors.push(`relationships[${i}] must have "from" and "to".`);
-  });
-  return errors;
-}
-

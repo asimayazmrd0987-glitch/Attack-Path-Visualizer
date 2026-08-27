@@ -1,30 +1,47 @@
 {
-  "schemaVersion": "1.0",
-  "generatedAt": "2026-07-23T00:00:00Z",
-  "source": "simulated-demo",
+  "schemaVersion": "2.0",
+  "generatedAt": "2026-08-27T00:00:00Z",
+  "source": "v2-demo",
+  "controls": [
+    { "id": "ctl-waf", "label": "Edge WAF", "kind": "waf", "active": true },
+    { "id": "ctl-mfa", "label": "MFA enforced on RDP", "kind": "mfa", "active": false }
+  ],
   "findings": [
-    { "id": "e1", "label": "Exposed RDP :3389", "type": "entry", "severity": "critical", "description": "Remote desktop port reachable from the internet with no MFA.", "predictedNext": "Credential brute force", "confidence": 91, "remediation": "Restrict RDP to VPN-only access and enforce MFA." },
-    { "id": "e2", "label": "Public S3 bucket", "type": "entry", "severity": "high", "description": "Storage bucket misconfigured with public list/read access.", "predictedNext": "Bulk object enumeration", "confidence": 84, "remediation": "Set bucket policy to private, enable access logging." },
-    { "id": "e3", "label": "Phishing-prone users", "type": "entry", "severity": "medium", "description": "Recent simulated phishing test showed a high click-through rate.", "predictedNext": "Malicious macro delivery", "confidence": 67, "remediation": "Enroll flagged users in targeted awareness training." },
-
-    { "id": "a1", "label": "RDP session hijacked", "type": "vuln", "severity": "critical", "description": "Weak local admin password allowed brute-force login success.", "predictedNext": "Lateral pivot via SMB", "confidence": 88, "remediation": "Rotate local admin credentials, enable account lockout." },
-    { "id": "a2", "label": "Leaked API key found", "type": "vuln", "severity": "critical", "description": "An access key with broad IAM scope was left in a bucket object.", "predictedNext": "CI/CD runner takeover", "confidence": 82, "remediation": "Revoke key, scope future keys to least privilege." },
-    { "id": "a3", "label": "Macro executed", "type": "vuln", "severity": "medium", "description": "A user opened an attachment that ran a malicious macro.", "predictedNext": "Credential cache dump", "confidence": 61, "remediation": "Block macros from internet-sourced documents by policy." },
-
-    { "id": "b1", "label": "Unpatched SMB jump host", "type": "pivot", "severity": "critical", "description": "Jump host missing a patch for a known remote-execution flaw.", "predictedNext": "Domain credential harvesting", "confidence": 85, "remediation": "Apply pending SMB security patch, isolate jump host segment." },
-    { "id": "b2", "label": "Overprivileged CI/CD runner", "type": "pivot", "severity": "high", "description": "Build runner's IAM role can assume higher-privilege cloud roles.", "predictedNext": "IAM role chaining", "confidence": 79, "remediation": "Trim runner IAM policy to only the roles builds require." },
-    { "id": "b3", "label": "Cached domain creds", "type": "pivot", "severity": "high", "description": "Stale cached domain credentials found on the compromised workstation.", "predictedNext": "Kerberoasting attempt", "confidence": 73, "remediation": "Force credential cache clear, shorten cache lifetime." },
-
-    { "id": "c1", "label": "Domain admin via Kerberoasting", "type": "privesc", "severity": "critical", "description": "Weak service account password crackable offline from a ticket request.", "predictedNext": "Full domain compromise", "confidence": 90, "remediation": "Rotate service account to a long random password, enable AES." },
-    { "id": "c2", "label": "Cloud admin via role chaining", "type": "privesc", "severity": "critical", "description": "Chained role assumptions reach an account with org-wide admin scope.", "predictedNext": "Full tenant compromise", "confidence": 86, "remediation": "Add permission boundaries, alert on cross-role assumption chains." },
-
-    { "id": "d1", "label": "Customer PII database", "type": "target", "severity": "critical", "description": "Crown jewel asset: primary customer records store.", "predictedNext": "Bulk data exfiltration", "confidence": 94, "remediation": null },
-    { "id": "d2", "label": "Production secrets vault", "type": "target", "severity": "critical", "description": "Crown jewel asset: holds production credentials and signing keys.", "predictedNext": "Secrets exfiltration, full compromise", "confidence": 92, "remediation": null }
+    { "id": "n-web", "label": "Public web :443", "type": "entry", "severity": "medium",
+      "attributes": { "port": 443 },
+      "exploitability": { "cvss": 7.5, "epss": 0.12 },
+      "description": "Internet-facing web tier.", "remediation": "Keep WAF rules current." },
+    { "id": "n-cve", "label": "CVE-2024-3400 (edge appliance)", "type": "vuln", "severity": "critical",
+      "exploitability": { "cvss": 10, "epss": 0.94, "exploitPublic": true, "inTheWild": true },
+      "cve": "CVE-2024-3400",
+      "description": "Command injection in edge SSL VPN appliance; actively exploited in the wild.",
+      "remediation": "Apply vendor hotfix immediately." },
+    { "id": "n-rdp", "label": "Exposed RDP :3389", "type": "entry", "severity": "high",
+      "attributes": { "port": 3389, "noMfa": true },
+      "exploitability": { "epss": 0.41 },
+      "description": "RDP reachable from internet; MFA not enforced.",
+      "remediation": "VPN-only RDP with MFA." },
+    { "id": "i-svc", "label": "svc-backup", "type": "identity", "kind": "service-account", "severity": "high",
+      "description": "Service account with non-expiring password.", "remediation": "Rotate to gMSA." },
+    { "id": "i-da", "label": "Domain Admins", "type": "identity", "kind": "group", "severity": "critical",
+      "description": "Tier-0 administrative group.", "remediation": null },
+    { "id": "n-smb", "label": "SMB signing disabled", "type": "pivot", "severity": "high",
+      "attributes": { "smbSigningDisabled": true },
+      "description": "Relay-capable SMB configuration on file server.",
+      "remediation": "Enable SMB signing; enforce LDAP signing." },
+    { "id": "t-vault", "label": "Production secrets vault", "type": "target", "severity": "critical",
+      "description": "Crown jewel: signing keys and production credentials.", "remediation": null },
+    { "id": "t-pii", "label": "Customer PII database", "type": "target", "severity": "critical",
+      "description": "Crown jewel: primary customer records store.", "remediation": null }
   ],
   "relationships": [
-    { "from": "e1", "to": "a1" }, { "from": "e2", "to": "a2" }, { "from": "e3", "to": "a3" },
-    { "from": "a1", "to": "b1" }, { "from": "a2", "to": "b2" }, { "from": "a3", "to": "b3" },
-    { "from": "b1", "to": "c1" }, { "from": "b3", "to": "c1" }, { "from": "b2", "to": "c2" },
-    { "from": "c1", "to": "d1" }, { "from": "c1", "to": "d2" }, { "from": "c2", "to": "d2" }
+    { "from": "n-web", "to": "n-cve", "kind": "exploit", "technique": "T1190", "blockedBy": ["ctl-waf"] },
+    { "from": "n-cve", "to": "n-smb", "kind": "lateral", "technique": "T1210" },
+    { "from": "n-rdp", "to": "i-svc", "kind": "exploit", "technique": "T1110", "requires": ["noMfa"], "blockedBy": ["ctl-mfa"] },
+    { "from": "i-svc", "to": "i-da", "kind": "privilege", "technique": "T1078",
+      "description": "svc-backup nested in Domain Admins via legacy backup-operators ACL." },
+    { "from": "i-da", "to": "t-vault", "kind": "access" },
+    { "from": "i-da", "to": "t-pii", "kind": "access" },
+    { "from": "n-smb", "to": "t-pii", "kind": "lateral", "technique": "T1557", "requires": ["smbSigningDisabled"] }
   ]
 }
