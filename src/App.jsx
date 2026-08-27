@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react';
 import { ShieldAlert, ShieldCheck, Upload, Download, RotateCcw, X } from 'lucide-react';
 import { resolveGraph, computeLayers, findPaths, blastRadius } from './lib/graph.js';
 import demoV1 from './data/demoFindings.json';
-import demoV2 from '../sample-data/example-findings-v2.json';
+import demoV2 from './data/demoFindingsV2.json';
 
 const SEV_COLOR = { critical: '#ef4444', high: '#f97316', medium: '#eab308', low: '#22c55e' };
 const short = (s, n = 24) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s || '');
