@@ -1,30 +1,78 @@
+
+---
+
+## `CONTRIBUTING.md`
+
+```md
 # Contributing to Attack Path Visualizer
 
-Thanks for considering a contribution. This project is early-stage, it
-started as a prototype and is moving toward being genuinely useful to blue
-teams, so there's a lot of room to help.
+Thanks for considering a contribution. The project is early-stage and moving
+toward being genuinely useful to blue teams. v2 shipped conditional edges,
+identity nodes, controls, blast radius, and a Nmap adapter — and there is
+still a lot of high-value room to help.
 
-## Ways to contribute
+## Ways to contribute (in priority order)
 
-- **Scanner adapters** — a script/plugin that exports another tool's
-  findings (Nmap, Nessus, Qualys, cloud config scanners, EDR, etc.) into
-  the [findings format](docs/FINDINGS_FORMAT.md). This is currently the
-  highest-value contribution: the project is only as useful as the real
-  data feeding it.
-- **Layout & rendering** — the current layout (`src/lib/graph.js`) is a
-  from-scratch layered DAG algorithm. For large real-world graphs (hundreds
-  of findings), it likely needs to be swapped for something like
-  [dagre](https://github.com/dagrejs/dagre)/[elkjs](https://github.com/kieler/elkjs),
-  plus pan/zoom on the SVG canvas.
-- **Risk scoring** — the current risk score is an intentionally simple,
-  documented heuristic (see [`docs/FINDINGS_FORMAT.md`](docs/FINDINGS_FORMAT.md#risk-score-and-path-finding)).
-  If you have a better-grounded model (CVSS/EPSS-informed, or backed by
-  real chainability data), that's a very welcome contribution — as long as
-  it's documented as clearly as the current one.
-- **Bug reports / UX feedback** — open an issue. Screenshots help a lot.
-- **Accessibility** — severity is currently color-coded on the graph with
-  no text fallback at a glance; that needs fixing before this is
-  production-ready for all users.
+### 1. Scanner adapters — highest value
+
+The project is only as useful as the real data feeding it.
+
+| Adapter | Status | Notes |
+|---|---|---|
+| Nmap XML | ✅ built in | `src/adapters/nmapXml.js` |
+| Nuclei JSON | wanted | JSON-native output; easy first adapter |
+| SharpHound / BloodHound | wanted, high impact | Real ACL-derived **identity/privilege edges** — the biggest capability jump available |
+| Trivy / Prowler | wanted | Container + cloud misconfig coverage |
+| OpenVAS / Nessus / Qualys | wanted | Classic vuln-scanner coverage |
+
+Adapter ground rules:
+
+- Output **schema v2** (see `docs/FINDINGS_FORMAT.md`).
+- **No network calls from the frontend.** If you want EPSS/CVSS enrichment,
+  fetch it at *conversion time* in the adapter, never at runtime in the app.
+- **Document every heuristic** the way `nmapXml.js` documents its port-risk
+  table. An undocumented guess is worse than no data.
+- Do not invent edges your source cannot prove (e.g. no cross-host lateral
+  movement from a port scan).
+- Include a small sample input + expected output pair in your PR so the
+  adapter can be tested.
+
+### 2. Tests — best first contribution
+
+There is no test suite yet. Add `vitest` and cover `src/lib/graph.js`:
+
+- `resolveGraph`: live / unverified / blocked edge resolution.
+- `classifyEndpoints`: the "blocked-only incoming edges ⇒ unreachable, not
+  an entry" rule (this is the tool's honesty core — protect it).
+- `findPaths`: likelihood × impact math against fixed fixtures.
+- `blastRadius`: weighted reachability.
+
+### 3. Layout & rendering
+
+Fit-to-view exists; pan/zoom and virtualization do not. For hundreds of
+real findings, consider `elkjs`/`dagre` or react-flow. Keep the graph
+readable at demo size while you scale it.
+
+### 4. Risk scoring
+
+Better-grounded models are very welcome (EPSS-informed priors, chainability
+data) — as long as they are documented as clearly as the current one, and
+the UI keeps saying what the score is and isn't.
+
+### 5. Accessibility
+
+Severity is color-coded. Add a color-blind-safe palette, severity
+iconography, keyboard navigation, and ARIA labels for the graph and path
+list. This is required before the tool is production-ready for all users.
+
+### 6. Persistence & reporting
+
+localStorage for imported data / control states / remediations, and a
+static HTML report export for audits and air-gapped environments.
+
+### 7. Bug reports / UX feedback
+
+Open an issue. Screenshots help a lot.
 
 ## Local setup
 
@@ -33,24 +81,28 @@ npm install
 npm run dev
 ```
 
-## Before opening a PR
+Before opening a PR
+Keep the tool's honesty intact. If you add a score, prediction, or
+claim, document what it is and isn't — match the tone of the risk-score
+section in docs/FINDINGS_FORMAT.md. Overstating what a heuristic can
+tell a security team is worse than not having the feature.
+If you change the findings JSON shape, update docs/FINDINGS_FORMAT.md
+and the sample data files in the same PR.
+No network calls to third-party services from the frontend, ever, without
+discussion first. This tool processes sensitive vulnerability data; an
+undisclosed data path out of a security tool is a real trust problem.
+Small, focused PRs are easier to review than large ones. Fork, branch,
+and describe what your change does and deliberately does not do.
+Security
+If you find a security issue in APV itself (not in data imported into it),
+open an issue marked security or reach out to the maintainers privately
+where a disclosed contact exists — don't post exploit details in a public
+issue.
+```
 
-- Keep the tool's honesty intact: if you add a score, prediction, or
-  claim, document what it is and isn't (see the risk-score section of
-  `docs/FINDINGS_FORMAT.md` for the tone to match). This project is meant
-  to help security teams make real decisions — overstating what a heuristic
-  can tell you is worse than not having the feature.
-- If you change the findings JSON shape, update
-  `docs/FINDINGS_FORMAT.md` and `sample-data/example-findings.json` in the
-  same PR.
-- No network calls to third-party services from the frontend without
-  discussion first — this tool may end up processing sensitive
-  vulnerability data, and adding an undisclosed data path out of a
-  security tool is a real trust problem.
+---
 
-## Security
+Commit both, push, and the repository now reads like a project a professional blue teamer would trust on first visit.
 
-If you find a security issue in APV itself (not in data you've imported
-into it), please open an issue marked `security` or reach out to the
-maintainers privately if the project has a disclosed contact by the time
-you're reading this — don't post exploit details in a public issue.
+The remaining step to make this real in the world is distribution: a Show HN post, an r/netsec write-up, and a 60-second demo script built on the "flip MFA and watch the path die" moment. Say the word and I will draft all three.
+```
