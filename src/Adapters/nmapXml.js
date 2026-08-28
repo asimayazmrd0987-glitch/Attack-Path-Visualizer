@@ -3,6 +3,12 @@
 // Turns real Nmap scans into Attack Path graphs.
 // ============================================================
 
+<div style={{ display: 'flex', gap: 14, padding: '6px 10px', fontSize: 11, color: '#9ca3af' }}>
+  <span><span style={{ color: '#f97316' }}>—</span> open step</span>
+  <span><span style={{ color: '#ef4444' }}>– –</span> blocked by your defense</span>
+  <span><span style={{ color: '#9ca3af' }}>···</span> unverified</span>
+  <span><span style={{ color: '#22d3ee' }}>—</span> selected path</span>
+</div>
 const PORT_RULES = {
   // port: [type, severity, confidence, predictedNext, remediation]
   21:   ['entry',  'high',     65, 'Anonymous FTP login or brute force', 'Disable anonymous FTP; migrate to SFTP.'],

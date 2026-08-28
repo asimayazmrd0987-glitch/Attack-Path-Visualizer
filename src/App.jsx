@@ -121,7 +121,7 @@ export default function App() {
           ))}
         </div>
       )}
-
+       
       {cycle && <div style={S.warn}>Warning: relationships contain a loop. Showing best-effort layout.</div>}
 
       {/* three panels */}
@@ -140,7 +140,8 @@ export default function App() {
 
         {/* center: graph */}
         <div style={{ ...S.panel, overflow: 'auto', flex: 1, width: 'auto' }}>
-          <svg width={layout.width} height={layout.height}>
+          <svg viewBox={`0 0 ${layout.width} ${layout.height}`} preserveAspectRatio="xMinYMid meet"
+              style={{ width: '100%', height: '100%', minWidth: 900 }}>
             <defs>
               <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                 <path d="M 0 0 L 10 5 L 0 10 z" fill="#9ca3af" />

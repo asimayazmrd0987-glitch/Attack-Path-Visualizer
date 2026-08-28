@@ -44,16 +44,24 @@ export function resolveGraph(data) {
 }
 
 export function classifyEndpoints(nodes, edges) {
-  const live = edges.filter((e) => e.status === 'live');
-  const inDeg = new Map(); const outDeg = new Map();
-  for (const [id] of nodes) { inDeg.set(id, 0); outDeg.set(id, 0); }
-  for (const e of live) { outDeg.set(e.from, outDeg.get(e.from) + 1); inDeg.set(e.to, inDeg.get(e.to) + 1); }
-  const entries = new Set(); const targets = new Set();
-  for (const [id, f] of nodes) {
-    if (f.type === 'entry' || (inDeg.get(id) === 0 && outDeg.get(id) > 0)) entries.add(id);
-    if (f.type === 'target' || (outDeg.get(id) === 0 && inDeg.get(id) > 0)) targets.add(id);
+  const liveIn = new Map(); const liveOut = new Map(); const anyIn = new Map();
+  for (const [id] of nodes) { liveIn.set(id, 0); liveOut.set(id, 0); anyIn.set(id, 0); }
+  for (const e of edges) {
+    anyIn.set(e.to, anyIn.get(e.to) + 1);
+    if (e.status === 'live') {
+      liveOut.set(e.from, liveOut.get(e.from) + 1);
+      liveIn.set(e.to, liveIn.get(e.to) + 1);
+    }
   }
-  return { entries: [...entries], targets: [...targets] };
+  const entries = []; const targets = [];
+  for (const [id, f] of nodes) {
+    // A node whose ONLY incoming edges are blocked is unreachable —
+    // it must NOT become a phantom entry point.
+    const unreachable = anyIn.get(id) > 0 && liveIn.get(id) === 0 && f.type !== 'entry';
+    if (!unreachable && liveOut.get(id) > 0 && (f.type === 'entry' || anyIn.get(id) === 0)) entries.push(id);
+    if (f.type === 'target' || (liveOut.get(id) === 0 && liveIn.get(id) > 0)) targets.push(id);
+  }
+  return { entries, targets };
 }
 
 // ---- Layout layering (longest-path; cycle-safe) -------------
