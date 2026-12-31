@@ -1,41 +1,75 @@
-# Attack Path Visualizer • Defense workspace
+# Attack Path Visualizer 2.0
 
-Standalone React / TypeScript implementation based on the supplied project shell. MIT license retained. The original src folder, route definitions, fixtures and favicon were absent. The uploaded manifest specified React 18, Lucide, Vite 5 and no graph package. This implementation uses SVG, Vite 6, TypeScript and Saxes.
+APV is a local workspace for fictional defense exercises and inventory reviews. A file import opens a list and summary charts. Only the learning lab uses diagrams. There is no backend, account, scanning service, inferred access analysis or automated infrastructure change.
 
-## Run
+## Run the included build
 
-Use Node 24 and npm. Run these commands from the extracted project.
+Install Node.js 24. Extract the entire ZIP first. On Windows, open Start-APV.cmd. On any platform, open a terminal in the extracted APV-2.0 folder and run the command below. No package installation is needed for the included build.
 
+```sh
+node serve.mjs
 ```
+
+Open http://127.0.0.1:4173/ and leave the terminal running. Press Ctrl+C to stop. Opening dist/index.html directly cannot load the worker. If the default port is occupied, set PORT before running the Node command. Changing port creates a different browser storage origin.
+
+## First five minutes
+
+1. Select **Explore demo**, choose a node and test isolation. Compare the active routes and use Undo. Change the layout or fit the diagram. The download button saves the current teaching diagram as SVG. Example labels, lesson progress and display preferences are temporary.
+2. Click **Import file**, then **APV** to load eight fictional records. Other format samples appear in the same dialog. Download examples from Documentation.
+3. Check coverage. Review details in Inventory or sort by reported severity in Findings. Open Remediation to see work grouped by status. Select a record to edit its owner, status and notes. Changes stay in memory by default.
+4. Save a snapshot. Change one status, then use Projects → Compare on the saved baseline. Comparisons use display keys, with duplicates paired in source order. Changes to owner or notes alone are excluded. An absent record may simply be outside the second export.
+5. Open Reports. CSV contains record rows, JSON includes coverage and report metadata, and Print / Save PDF uses your browser. Redaction is on by default. The optional diagram in a report always shows the original fictional lesson, separately from any inventory. Export the SVG from Visualizer to capture your current teaching state.
+
+## Import coverage
+
+Select one uncompressed UTF-8 file up to 8 MiB. The reader stops after 20,000 accepted rows and the UI cancels a job after 30 seconds. JSON is parsed in memory. Text fields are capped at 240 characters. Format recognition is partial. Empty output is inconclusive.
+
+| Source | Retained information |
+| --- | --- |
+| Nmap XML | IP labels and reported open ports |
+| Trivy JSON | Package vulnerability rows only |
+| Terraform state | Top-level resource metadata and instance counts |
+| IAM JSON | Standalone statement labels and action names. NotAction is marked unassessed |
+| BloodHound JSON | Single directory object file, labels only |
+| APV JSON | Findings metadata, without original graphs and review history |
+
+## Privacy
+
+Use sanitized material. The local worker reads the entire file. The workspace stores only selected values in memory. Browser downloads, clipboard text and print jobs leave that memory boundary. Inspect reports before sharing.
+
+Snapshots persist in unencrypted IndexedDB on this browser profile and origin, including names, selected fields and notes. Anyone using the same profile can open them. Clear session drops the active review. Use Projects to delete snapshots separately. Browser data removal may erase them. There is no synchronization or recovery service.
+
+The production service worker caches only packaged assets. Check Settings for readiness. Offline reload requires a supported browser and an initial successful visit on localhost or HTTPS. Close all APV tabs to activate an updated worker. Hosting logs and browser extensions are outside the app.
+
+## Develop and verify
+
+```sh
 npm ci
 npm test
 npm run build
+npx playwright install chromium
+npm run e2e
 npm run dev
 ```
 
-Open the URL printed by Vite. For a local production preview run npm run preview after building. For Vercel use the Vite preset, npm run build and output directory dist. Use a preview deployment before replacing any existing site. Keep analytics and third-party scripts disabled. Serve through HTTP or HTTPS so module workers load.
+Use a separate browser origin for development. The GitHub workflow runs the build, unit and browser tests. Dependabot is configured for weekly npm checks. The source includes React, TypeScript, Vite, Saxes, Lucide and locally bundled fonts. See LICENSE and THIRD-PARTY.txt.
 
-## Walkthrough
+The browser tests verify mobile layout, controls, offline samples, local storage, comparison, export redaction, print output, diagram downloads and right-to-left navigation. They do not establish accessibility conformance, privacy certification, vendor schema coverage or cross-browser compatibility.
 
-1. Pick a scenario. Red marks the first open example route. Gray lines show context and alternate dependencies. All three scenarios share a six-node training topology. Severity, CVE labels, technique context and assumptions are illustrative. The simulation uses two authored chains, no exploit scoring. The badge counts open chains interrupted by isolating each intermediate asset. Ties favor the shared boundary.
-2. Select an asset or edge. Edge actions affect the destination. Isolate the upper branch and inspect the alternate route. Isolate the shared boundary to interrupt both. Reset with the circular arrow. No infrastructure is touched. Review example configuration with your change owner before any use.
-3. Switch between flow and radial presets. Search highlights matches. Enter selects the first. Zoom and scroll to pan. The mini-map navigates the zoomed canvas.
-4. Drop one supported file. Search the local inventory, inspect a row or clear it to return to a simulation. Neither scan relationships nor original APV controls are executed. Source fields are untrusted and displayed as text.
+## Deploy
 
-## Reader coverage
+Host dist at the root of a dedicated HTTPS origin. Vercel can build with npm run build and publish dist. For other hosts apply the response headers from public/_headers or vercel.json. The production HTML also blocks document connections. The service worker needs same-origin access to populate its asset cache. Keep third-party scripts disabled.
 
-- Nmap XML reads hosts, IPs and open ports. Only a plain nmaprun doctype is accepted.
-- Trivy JSON reads Results[].Vulnerabilities entries, including package, severity, ID and suggested version. Other result classes are omitted.
-- Terraform state reads top-level resources, types and instance counts. Attributes and outputs are omitted.
-- IAM reads standalone policy Statement entries and action names. Conditions, effective permissions and NotAction semantics are not evaluated.
-- BloodHound reads individual meta.type / data files for directory object labels. No archives, memberships or ACL analysis.
-- APV reads findings metadata only. No original graph import.
+Set SITE_URL to the actual HTTPS origin at build time to generate the canonical address, social preview URL and sitemap. Set VITE_SUPPORT_EMAIL to an approved public support mailbox to display it in Trust center. Never put credentials in client build variables. Navigation uses URL fragments. Only the public root is listed in the sitemap.
 
-Only supported fields are shown. Empty results do not establish safety. One file at a time, 8 MiB and 20,000 output records maximum. JSON is parsed in memory before the record limit. No telemetry, remote lookups, backend, or persistent storage in application code. The worker sees the full file. Browser extensions, host integrity and clipboard handling remain outside this design. Clear inventory and close the tab after review. Use sanitized samples before any sensitive data. No formal privacy audit, high-volume load test or certification has been performed.
+Before public launch, verify the deployment headers and offline behavior, confirm operator contact and privacy terms, test with your intended browsers and review the translations. English, Urdu, Arabic, Spanish, French, German and Portuguese cover navigation, the introduction and frequently used actions. Longer technical text, lessons and reports remain in English. Urdu and Arabic use right-to-left navigation.
 
 ## Source map
 
-- src/model.ts contains training scenarios and isolation calculations.
-- src/parser.ts and src/worker.ts handle local normalization.
-- src/main.tsx and src/style.css implement the workspace, inspector, search, graph and controls.
-- test.mjs covers fixture parsing and training simulation. vercel.json sets production response headers.
+- src/main.tsx manages routing, application state and workspace navigation.
+- src/Info.tsx contains the import dialog, examples and public guidance.
+- src/parser.ts and src/worker.ts implement local normalization.
+- src/lessons.ts and src/Graph.tsx define fictional exercises and SVG views.
+- src/model.ts, src/Review.tsx and src/storage.ts handle review records, reports, comparison and snapshots.
+- src/i18n.ts and src/style.css contain translated text and responsive themes.
+- postbuild.mjs generates the offline shell and deployment metadata. serve.mjs serves the bundled production build on loopback.

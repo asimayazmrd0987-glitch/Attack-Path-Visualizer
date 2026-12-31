@@ -1,587 +1,684 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Activity,
-  Network,
-  Upload,
-  Search,
-  Globe,
-  Database,
-  Server,
-  Box,
-  KeyRound,
-  Users,
-  ShieldCheck,
-  Scan,
-  Minus,
-  Plus,
-  Map,
-  Crown,
-  X,
-  Copy,
-  RotateCcw,
+  LayoutDashboard,
   Waypoints,
-  GitBranch,
-  Lock,
-  Container,
-  Cloud,
+  GraduationCap,
+  Boxes,
+  ListChecks,
+  ClipboardCheck,
+  FileBarChart2,
+  Folder,
+  BookOpen,
+  ShieldCheck,
+  Settings,
+  LockKeyhole,
+  ArrowRight,
+  Upload,
+  Menu,
+  X,
+  Play,
+  Sun,
+  Moon,
+  CheckCircle2,
+  Network,
+  ChevronRight,
+  Save,
+  Trash2,
+  Languages,
+  Monitor,
 } from "lucide-react";
-import {
-  scenarios,
-  demo,
-  simulate,
-  links,
-  type Inventory,
-  type Asset,
-} from "./model";
+import { Lab, Diagram } from "./Graph";
+import { lessons } from "./lessons";
+import { Coverage, Summary, Comparison, Records, Reports } from "./Review";
+import { Importer, Guide } from "./Info";
+import { db, type Saved } from "./storage";
+import { translator, languages, codes } from "./i18n";
+import type { Project, Review } from "./model";
+import "@fontsource-variable/inter";
+import "@fontsource/ibm-plex-mono/500.css";
 import "./style.css";
-const icons: Record<string, typeof Box> = {
-  Internet: Globe,
-  Database,
-  Server,
-  Storage: Database,
-  S3: Box,
-  IAM: KeyRound,
-  AD: Users,
-  Identity: ShieldCheck,
-  Kubernetes: Container,
-  Cloud,
-};
-const flow = [
-  [125, 237],
-  [416, 107],
-  [416, 367],
-  [700, 237],
-  [985, 237],
-  [700, 485],
+const pages = [
+  "Overview",
+  "Visualizer",
+  "Learning lab",
+  "Inventory",
+  "Findings",
+  "Remediation",
+  "Reports",
+  "Projects",
+  "Documentation",
+  "Trust center",
+  "Settings",
 ];
-const radial = [
-  [127, 279],
-  [374, 92],
-  [374, 463],
-  [640, 279],
-  [948, 145],
-  [948, 417],
+const icons = [
+  LayoutDashboard,
+  Waypoints,
+  GraduationCap,
+  Boxes,
+  ListChecks,
+  ClipboardCheck,
+  FileBarChart2,
+  Folder,
+  BookOpen,
+  ShieldCheck,
+  Settings,
 ];
-function Card({
-  a,
-  active,
-  fixed,
-  crown,
-  best,
-  open,
-}: {
-  a: Asset;
-  active: boolean;
-  fixed?: boolean;
-  crown?: boolean;
-  best?: number;
-  open: () => void;
-}) {
-  const Icon = icons[a.kind] || Box;
+function route() {
   return (
-    <button
-      className={"card " + (fixed ? "fixed" : active ? "hot" : "")}
-      onClick={open}
-    >
-      {best ? (
-        <small className="flag">
-          <Waypoints size={13} /> #1 CHOKE POINT
-        </small>
-      ) : null}
-      <span className="row">
-        <i>
-          <Icon size={20} />
-        </i>
-        <strong>{a.name}</strong>
-        {crown && <Crown color="#ffc979" />}
-      </span>
-      <span className="meta">
-        {a.kind} · {a.detail}
-      </span>
-      <span className="row">
-        <em className={a.level.toLowerCase()}>
-          {fixed ? "Isolated" : a.level}
-        </em>
-        <small>{a.ids?.length || 0} CVEs</small>
-      </span>
-    </button>
+    pages.find(
+      (v) => v.toLowerCase().replace(" ", "-") === location.hash.slice(1),
+    ) || "Home"
   );
 }
+function go(page: string) {
+  location.hash = page.toLowerCase().replace(" ", "-");
+}
 function App() {
-  const [scenario, setScenario] = useState(0),
-    [data, setData] = useState<Inventory | null>(null),
-    [selected, select] = useState<number | null>(null),
-    [isolated, setIso] = useState<number[]>([]),
-    [control, toggle] = useState(false),
-    [ring, layout] = useState(false),
-    [zoom, scale] = useState(1),
-    [map, show] = useState(true),
-    [query, search] = useState(""),
-    [msg, note] = useState(""),
-    [limit, more] = useState(80),
-    [copied, copy] = useState("");
-  const input = useRef<HTMLInputElement>(null),
-    worker = useRef<Worker | null>(null),
-    canvas = useRef<HTMLDivElement>(null);
-  const s = scenarios[scenario],
-    assets = data?.items ?? demo(scenario),
-    res = simulate(isolated, control),
-    pos = ring ? radial : flow;
-  const edge = selected !== null && selected < 0 ? links[-selected - 1] : null;
-  const id = edge ? edge[1] : (selected ?? -1),
-    a = assets[id];
-  const match = (v: Asset) =>
-    [v.kind, v.name, v.detail, v.level, ...(v.ids || [])]
-      .join(" ")
-      .toLowerCase()
-      .includes(query.trim().toLowerCase());
-  const filtered = assets.map((_, i) => i).filter((i) => match(assets[i]));
-  function reset() {
-    setIso([]);
-    toggle(false);
-    select(null);
-    scale(1);
-    search("");
-    more(80);
-    note("");
-    layout(false);
-  }
-  function change(i: number) {
-    worker.current?.terminate();
-    reset();
-    setScenario(i);
-    setData(null);
-  }
-  function load(file?: File) {
-    if (!file) return;
-    worker.current?.terminate();
-    note("Reading locally…");
-    const w = new Worker(new URL("./worker.ts", import.meta.url), {
-      type: "module",
-    });
-    worker.current = w;
-    function fail() {
-      w.terminate();
-      note(
-        "Unable to read file. Check format and limits (8 MiB, 20,000 records).",
+  const [page, view] = useState(route),
+    [menu, open] = useState(false),
+    [theme, mode] = useState("dark"),
+    [lang, language] = useState(0),
+    [index, lesson] = useState(0),
+    [done, finish] = useState<number[]>([]),
+    [file, importing] = useState<File | null | false>(false);
+  const [p, set] = useState<Project | null>(null),
+    [base, compare] = useState<Project | null>(null),
+    [saved, list] = useState<Saved[]>([]),
+    [msg, alert] = useState(""),
+    [dirty, change] = useState(false),
+    [offline, cache] = useState(false);
+  const t = translator(lang),
+    home = page === "Home";
+  useEffect(() => {
+    function update() {
+      view(route());
+      open(false);
+      alert("");
+      window.scrollTo(0, 0);
+      requestAnimationFrame(() =>
+        document.getElementById("main")?.focus({ preventScroll: true }),
       );
     }
-    w.onerror = fail;
-    w.onmessage = (e) => {
-      w.terminate();
-      if (!e.data) return fail();
-      reset();
-      setData(e.data);
+    function key(e: KeyboardEvent) {
+      if (e.key === "Escape") open(false);
+      if (
+        e.key === "/" &&
+        !document.querySelector("dialog") &&
+        !["INPUT", "TEXTAREA", "SELECT"].includes(
+          (e.target as HTMLElement).tagName,
+        )
+      ) {
+        e.preventDefault();
+        document.getElementById("search")?.focus();
+      }
+    }
+    window.addEventListener("hashchange", update);
+    window.addEventListener("keydown", key);
+    if (import.meta.env.PROD && "serviceWorker" in navigator)
+      navigator.serviceWorker
+        .register("/sw.js")
+        .then(() => navigator.serviceWorker.ready)
+        .then(() => cache(true))
+        .catch(() => cache(false));
+    refresh();
+    return () => {
+      window.removeEventListener("hashchange", update);
+      window.removeEventListener("keydown", key);
     };
-    w.postMessage(file);
-  }
-  useEffect(() => {
-    const close = (e: KeyboardEvent) => {
-      if (e.key === "Escape") select(null);
-    };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
   }, []);
-  useEffect(() => copy(""), [selected]);
-  const fix =
-    a?.fix ||
-    "Confirm ownership, review the source record and validate any change in a test environment. Reimport updated evidence.";
+  useEffect(() => {
+    document.documentElement.lang = codes[lang];
+    document.documentElement.dir = [1, 2].includes(lang) ? "rtl" : "ltr";
+    document.documentElement.dataset.theme = theme;
+    document.title = (home ? "" : t(page) + " · ") + "Attack Path Visualizer";
+  }, [page, theme, lang]);
+  useEffect(() => {
+    function warn(e: BeforeUnloadEvent) {
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  async function refresh() {
+    try {
+      list(await db("list"));
+    } catch {
+      alert("Snapshots unavailable. You can still review in memory.");
+    }
+  }
+  function replace(next: Project | null) {
+    if (dirty && !confirm("Discard unsaved review edits?")) return false;
+    set(next);
+    change(false);
+    compare(null);
+    alert("");
+    return true;
+  }
+  async function save() {
+    if (!p) return;
+    const name = prompt(
+      "Snapshot name · Records and notes will persist unencrypted in this browser.",
+      p.name,
+    );
+    if (!name?.trim()) return;
+    try {
+      await db("save", 0, { ...p, name: name.trim().slice(0, 120) });
+      change(false);
+      alert("Snapshot saved on this device.");
+      refresh();
+    } catch {
+      alert("Could not save. Check browser storage space and permissions.");
+    }
+  }
+  async function load(id: number, diff = false) {
+    try {
+      const data = await db("get", id);
+      if (!data) throw Error();
+      if (diff) compare(data);
+      else if (replace(data)) go("Overview");
+    } catch {
+      alert("Snapshot unavailable.");
+      refresh();
+    }
+  }
+  async function remove(id?: number) {
+    if (
+      !confirm(
+        id
+          ? "Delete this snapshot?"
+          : "Delete all saved snapshots from this browser?",
+      )
+    )
+      return;
+    try {
+      await db(id ? "remove" : "clear", id);
+      compare(null);
+      refresh();
+    } catch {
+      alert("Could not remove snapshot.");
+    }
+  }
+  function edit(i: number, r: Review) {
+    if (p) {
+      set({ ...p, reviews: { ...p.reviews, [i]: r } });
+      change(true);
+    }
+  }
+  const [initial, select] = useState(3);
+  function start(i = 0, node = 3) {
+    select(node);
+    lesson(i);
+    go("Visualizer");
+  }
+  const [narrow, resize] = useState(innerWidth < 700);
+  useEffect(() => {
+    const update = () => resize(innerWidth < 700);
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  const logo = (
+    <button
+      className="logo"
+      aria-label="Attack Path Visualizer home"
+      onClick={() => go("Home")}
+    >
+      <img src="/mark.svg" alt="" />
+      APV <small>2.0</small>
+    </button>
+  );
+  const local = (
+    <span className="local">
+      <LockKeyhole />
+      {t("Local processing")}
+    </span>
+  );
+  const locale = (
+    <label className="locale">
+      <Languages />
+      <select
+        aria-label={t("Language")}
+        value={lang}
+        onChange={(e) => language(+e.target.value)}
+      >
+        {languages.map((l, i) => (
+          <option key={l} value={i}>
+            {l}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const appearance = (
+    <button
+      title={t("Appearance")}
+      onClick={() => mode(theme === "dark" ? "light" : "dark")}
+    >
+      {theme === "dark" ? <Sun /> : <Moon />}
+    </button>
+  );
+  const upload = (
+    <button className="primary" onClick={() => importing(null)}>
+      <Upload />
+      {t("Import file")}
+    </button>
+  );
+  const action = (
+    <button className="primary" onClick={() => go("Overview")}>
+      {t("Open workspace")}
+      <ArrowRight />
+    </button>
+  );
+  const features = [
+    [
+      "Learning lab",
+      "Practice control decisions across seven fictional environments.",
+      GraduationCap,
+    ],
+    [
+      "Inventory",
+      "Review six export formats in your browser, with clear coverage notes.",
+      Boxes,
+    ],
+    [
+      "Reports",
+      "Share a redacted review or compare saved snapshots over time.",
+      FileBarChart2,
+    ],
+  ] as const;
+  const cards = (
+    <div className="grid cards">
+      {features.map(([v, desc, Icon]) => (
+        <button key={v} className="panel feature" onClick={() => go(v)}>
+          <i>
+            <Icon />
+          </i>
+          <h3>
+            {t(v)} <ArrowRight />
+          </h3>
+          <span>{desc}</span>
+        </button>
+      ))}
+    </div>
+  );
+  const nav = (
+    <nav>
+      {pages.map((v, i) => {
+        const Icon = icons[i];
+        return (
+          <button
+            key={v}
+            aria-current={page === v ? "page" : undefined}
+            onClick={() => {
+              go(v);
+              open(false);
+            }}
+          >
+            <Icon />
+            {t(v)}
+          </button>
+        );
+      })}
+    </nav>
+  );
   return (
-    <main
+    <div
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
-        load(e.dataTransfer.files[0]);
+        if (file === false && e.dataTransfer.files.length === 1)
+          importing(e.dataTransfer.files[0]);
+        else if (e.dataTransfer.files.length > 1)
+          window.alert("Choose one file at a time.");
       }}
     >
-      <header>
-        <b className="brand">
-          <Network /> Attack Path <span>Visualizer</span>
-        </b>
-        <select
-          aria-label="Scenario"
-          value={data ? -1 : scenario}
-          onChange={(e) => change(+e.target.value)}
-        >
-          {data && (
-            <option value="-1" disabled>
-              {data.format} inventory
-            </option>
-          )}
-          {scenarios.map((v, i) => (
-            <option key={i} value={i}>
-              {v.title}
-            </option>
-          ))}
-        </select>
-        <div className="spacer" />
-        <small className="private">
-          <Lock /> Local processing
-        </small>
-        <input
-          hidden
-          ref={input}
-          type="file"
-          accept=".xml,.json,.tfstate"
-          onChange={(e) => {
-            load(e.target.files?.[0]);
-            e.target.value = "";
-          }}
-        />
-        <button className="primary" onClick={() => input.current?.click()}>
-          <Upload />
-          Drop scan file
-        </button>
-      </header>
-      {msg && (
-        <button role="status" onClick={() => note("")}>
-          {msg}
-          <X />
-        </button>
-      )}
-      <div className="workspace">
-        <section>
-          <div className="toolbar">
-            <label>
-              <Search />
-              <input
-                type="search"
-                value={query}
-                placeholder="Search CVE, IP, role…"
-                onChange={(e) => {
-                  search(e.target.value);
-                  more(80);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && filtered.length) select(filtered[0]);
-                }}
-              />
-            </label>
-            {query && <small>{filtered.length} matches</small>}
-            <div className="spacer" />
-            {data ? (
-              <button onClick={() => change(scenario)}>Clear inventory</button>
-            ) : (
-              <>
-                <button title="Switch layout" onClick={() => layout(!ring)}>
-                  {ring ? <Waypoints /> : <GitBranch />}
-                  {ring ? "Radial" : "Flow"}
-                </button>
-                <button title="Reset simulation" onClick={reset}>
-                  <RotateCcw />
-                </button>
-              </>
-            )}
-          </div>
-          {data ? (
-            <div className="inventory">
-              <h2>{data.format} inventory</h2>
-              <p>
-                {filtered.length} records · Source data only · Relationships and
-                reachability unassessed
-              </p>
-              {filtered.slice(0, limit).map((i) => (
-                <button className="record" key={i} onClick={() => select(i)}>
-                  <Box />
-                  <strong>{assets[i].name}</strong>
-                  <span>{assets[i].detail}</span>
-                  <em>{assets[i].level}</em>
-                </button>
-              ))}
-              {limit < filtered.length && (
-                <button onClick={() => more(limit + 80)}>Load more</button>
-              )}
+      <a
+        className="skip"
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
+      >
+        Skip to content
+      </a>
+      {home ? (
+        <div className="home">
+          <header>
+            <div className="wrap bar">
+              {logo}
+              <div className="row links">
+                {["Learning lab", "Documentation", "Trust center"].map((v) => (
+                  <button key={v} onClick={() => go(v)}>
+                    {t(v)}
+                  </button>
+                ))}
+              </div>
+              <div className="row">
+                {locale}
+                {appearance}
+                {action}
+              </div>
             </div>
-          ) : (
-            <>
-              <div className="summary">
-                <small>SIMULATION / 0{scenario + 1}</small>
+          </header>
+          <main className="wrap" id="main" tabIndex={-1}>
+            <div className="hero">
+              <div>
+                <div className="tag">
+                  <span className="led" /> {t("Local processing")}
+                </div>
                 <h1>
-                  {res.live.length
-                    ? "Crown jewel reachable"
-                    : "No modeled route remains"}
+                  Attack Path
+                  <br />
+                  <span>Visualizer</span>
                 </h1>
                 <p>
-                  <Activity /> {res.live.length} of 2 routes open &nbsp; ·
-                  &nbsp; {isolated.length} isolated
+                  {t(
+                    "Learn how defensive controls change a simulated path. Review your own inventory privately in the browser.",
+                  )}
                 </p>
+                <div className="row">
+                  {action}
+                  <button onClick={() => start()}>
+                    <Play />
+                    {t("Explore demo")}
+                  </button>
+                </div>
               </div>
-              <div className="canvas" ref={canvas}>
-                <svg
-                  className="diagram"
-                  style={{ width: zoom * 100 + "%", height: zoom * 100 + "%" }}
-                  viewBox="0 0 1110 560"
-                >
-                  <defs>
-                    {["#ff4969", "#536581"].map((c, i) => (
-                      <marker
-                        key={i}
-                        id={"tip" + i}
-                        viewBox="0 0 10 10"
-                        refX="9"
-                        refY="5"
-                        markerWidth="7"
-                        markerHeight="7"
-                        orient="auto"
-                      >
-                        <path fill={c} d="M0 0 L10 5 L0 10Z" />
-                      </marker>
-                    ))}
-                  </defs>
-                  {links.map(([u, v], i) => {
-                    const [x, y] = pos[u],
-                      [xx, yy] = pos[v],
-                      on = res.focus.some(
-                        (n, j) => n === u && res.focus[j + 1] === v,
-                      );
-                    const d =
-                      "M" +
-                      (x + 101) +
-                      " " +
-                      y +
-                      " C" +
-                      (x + xx) / 2 +
-                      " " +
-                      y +
-                      " " +
-                      (x + xx) / 2 +
-                      " " +
-                      yy +
-                      " " +
-                      (xx - 105) +
-                      " " +
-                      yy;
-                    return (
-                      <g
-                        key={i}
-                        role="button"
-                        tabIndex={0}
-                        aria-label={assets[u].name + " to " + assets[v].name}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") select(-1 - i);
-                        }}
-                        onClick={() => select(-1 - i)}
-                      >
-                        <path
-                          d={d}
-                          stroke="transparent"
-                          strokeWidth="20"
-                          fill="none"
-                        />
-                        <path
-                          d={d}
-                          className={on ? "live" : "wire"}
-                          markerEnd={"url(#tip" + (on ? 0 : 1) + ")"}
-                        />
-                      </g>
-                    );
-                  })}
-                  {assets.map((v, i) => (
-                    <foreignObject
-                      key={i}
-                      x={pos[i][0] - 101}
-                      y={pos[i][1] - 56}
-                      width="202"
-                      height="112"
-                      style={{
-                        overflow: "visible",
-                        opacity: query
-                          ? match(v)
-                            ? 1
-                            : 0.24
-                          : res.focus.includes(i) ||
-                              isolated.includes(i) ||
-                              i === 4
-                            ? 1
-                            : 0.66,
-                      }}
-                    >
-                      <Card
-                        a={v}
-                        active={res.focus.includes(i)}
-                        open={() => select(i)}
-                        crown={i === 4}
-                        best={res.best?.id === i ? res.best.count : 0}
-                        fixed={isolated.includes(i)}
-                      />
-                    </foreignObject>
-                  ))}
-                </svg>
+              <div className="preview panel dots" dir="ltr">
+                <div className="bar">
+                  <b>
+                    <Network /> Cloud storage
+                  </b>
+                  <span className="tag">Simulation</span>
+                </div>
+                <Diagram portrait={narrow} pick={(i) => start(0, i)} />
+                <div className="bar">
+                  <small>
+                    <span className="dash" /> Highlighted route
+                  </small>
+                  <button onClick={() => start()}>
+                    Open diagram <ChevronRight />
+                  </button>
+                </div>
               </div>
-              <div className="dock">
-                <button
-                  title="Zoom out"
-                  onClick={() => scale(Math.max(0.6, zoom - 0.2))}
-                >
-                  <Minus />
-                </button>
-                {Math.round(zoom * 100)}%
-                <button
-                  title="Zoom in"
-                  onClick={() => scale(Math.min(3, zoom + 0.2))}
-                >
-                  <Plus />
-                </button>
-                <button
-                  title="Fit graph"
-                  onClick={() => {
-                    scale(1);
-                    canvas.current?.scrollTo(0, 0);
-                  }}
-                >
-                  <Scan />
-                </button>
-                <button
-                  title="Mini-map"
-                  aria-pressed={map}
-                  onClick={() => show(!map)}
-                >
-                  <Map />
-                </button>
-              </div>
-              {map && (
-                <svg
-                  className="mini"
-                  viewBox="0 0 1110 560"
-                  onClick={(e) => {
-                    const c = canvas.current!,
-                      r = e.currentTarget.getBoundingClientRect();
-                    c.scrollTo(
-                      ((e.clientX - r.left) / r.width) * c.scrollWidth -
-                        c.clientWidth / 2,
-                      ((e.clientY - r.top) / r.height) * c.scrollHeight -
-                        c.clientHeight / 2,
-                    );
-                  }}
-                >
-                  {links.map(([u, v], i) => (
-                    <line
-                      key={i}
-                      x1={pos[u][0]}
-                      y1={pos[u][1]}
-                      x2={pos[v][0]}
-                      y2={pos[v][1]}
-                      stroke="#536581"
-                      strokeWidth="10"
-                    />
-                  ))}
-                  {pos.map(([x, y], i) => (
-                    <rect
-                      key={i}
-                      x={x - 70}
-                      y={y - 34}
-                      width="140"
-                      height="68"
-                      rx="14"
-                      fill={
-                        isolated.includes(i)
-                          ? "#42deaa"
-                          : res.focus.includes(i)
-                            ? "#ff4969"
-                            : "#586782"
-                      }
-                    />
-                  ))}
-                </svg>
-              )}
-              <footer>
-                <span className="legend">● &nbsp; Highlighted route</span>
-                <div className="spacer" />
-                <button aria-pressed={control} onClick={() => toggle(!control)}>
-                  <ShieldCheck />
-                  {s.control} · {control ? "On" : "Off"}
-                </button>
-              </footer>
-            </>
-          )}
-        </section>
-        {a && (
-          <aside>
-            <div className="row">
-              <small>TACTICAL INSPECTOR</small>
-              <div className="spacer" />
-              <button aria-label="Close" onClick={() => select(null)}>
-                <X />
-              </button>
             </div>
-            <h2>
-              {edge ? assets[edge[0]].name + " → " : ""}
-              {a.name}
-            </h2>
-            <p>
-              {a.kind} · {a.detail}
-            </p>
-            {!data && (
-              <>
-                <button
-                  className="switch"
-                  role="switch"
-                  aria-checked={isolated.includes(id)}
-                  onClick={() =>
-                    setIso(
-                      isolated.includes(id)
-                        ? isolated.filter((i) => i !== id)
-                        : [...isolated, id],
-                    )
-                  }
-                >
-                  Isolate {a.name}
-                  <i />
-                </button>
-                <h3>Simulation evidence</h3>
-                <p>
-                  {edge
-                    ? "This fictional dependency represents an assumed trust relationship. Review access boundaries at the destination."
-                    : "This asset appears in " +
-                      res.live.filter((r) => r.includes(id)).length +
-                      " open demo routes."}{" "}
-                  {res.best?.id === id
-                    ? "Isolation interrupts " +
-                      res.best.count +
-                      " routes. Ties favor the shared boundary."
-                    : ""}
-                </p>
-                <p>
-                  Training context ·{" "}
-                  {scenario === 1
-                    ? "T1558.003 · Kerberoasting"
-                    : scenario === 2
-                      ? "T1190 · Exploit Public-Facing Application"
-                      : "T1078.004 · Cloud Accounts"}
-                </p>
-              </>
-            )}
-            {!!a.ids?.length && (
-              <>
-                <h3>Source details</h3>
-                <pre>{a.ids.join("\n")}</pre>
-              </>
-            )}
-            <h3>{data ? "Review guidance" : "Example remediation"}</h3>
-            <pre>{fix}</pre>
-            <button
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(fix);
-                  copy("Copied");
-                } catch {
-                  copy("Select text above");
-                }
-              }}
-            >
-              <Copy />
-              {copied || "Copy guidance"}
-            </button>
-            <p>
-              {data
-                ? "Only selected source fields are displayed."
-                : "Simulation only. No changes are applied to infrastructure."}
-            </p>
+            {cards}
+            <footer className="bar">
+              {local}
+              <div className="row">
+                {["Documentation", "Trust center", "Settings"].map((v) => (
+                  <button key={v} onClick={() => go(v)}>
+                    {t(v)}
+                  </button>
+                ))}
+              </div>
+            </footer>
+          </main>
+        </div>
+      ) : (
+        <div className="shell">
+          <aside className={"sidebar " + (menu ? "show" : "")}>
+            {logo}
+            {nav}
+            {local}
           </aside>
-        )}
-      </div>
-    </main>
+          {menu && (
+            <button
+              aria-label="Close navigation"
+              className="shade"
+              onClick={() => open(false)}
+            />
+          )}
+          <div className="body">
+            <header className="bar">
+              <button
+                className="hamburger"
+                aria-label="Menu"
+                onClick={() => open(!menu)}
+              >
+                {menu ? <X /> : <Menu />}
+              </button>
+              {local}
+              <div className="row">
+                {locale}
+                {appearance}
+                {upload}
+              </div>
+            </header>
+            <main id="main" tabIndex={-1}>
+              <div className="bar">
+                <div>
+                  <small className="tag">{t("Workspace")} / APV</small>
+                  <h1>{t(page)}</h1>
+                </div>
+                {p && (
+                  <div className="row">
+                    <button onClick={save}>
+                      <Save />
+                      {t("Save snapshot")}
+                      {dirty ? " *" : ""}
+                    </button>
+                    <button onClick={() => replace(null)}>
+                      {t("Clear session")}
+                    </button>
+                  </div>
+                )}
+              </div>
+              {msg && (
+                <div className="notice" role="status">
+                  {msg} <button onClick={() => alert("")}>{t("Close")}</button>
+                </div>
+              )}
+              {page === "Overview" && (
+                <>
+                  {p ? (
+                    <>
+                      <h2>{p.name}</h2>
+                      <Coverage p={p} />
+                      <Summary p={p} />
+                      <div className="row">
+                        <button onClick={() => go("Inventory")}>
+                          {t("Inventory")} <ArrowRight />
+                        </button>
+                        <button onClick={() => go("Remediation")}>
+                          {t("Remediation")}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="panel dots welcome">
+                      <div>
+                        <span className="tag">01 / 07 · Cloud storage</span>
+                        <h2>Try your first simulation</h2>
+                        <p>
+                          Explore a fictional environment or drop a file
+                          anywhere for a separate inventory review.
+                        </p>
+                        <div className="row">
+                          <button className="primary" onClick={() => start()}>
+                            <Play />
+                            {t("Explore demo")}
+                          </button>
+                          {upload}
+                        </div>
+                      </div>
+                      <Diagram portrait={narrow} pick={(i) => start(0, i)} />
+                    </div>
+                  )}
+                  {cards}
+                </>
+              )}
+              {page === "Learning lab" && (
+                <>
+                  <p>
+                    {done.length} / {lessons.length} lessons completed this
+                    session. Select a lesson, try a control, then mark it
+                    complete.
+                  </p>
+                  <div className="grid cards">
+                    {lessons.map(([v, , goal], i) => (
+                      <button
+                        className="panel feature"
+                        key={v}
+                        onClick={() => start(i)}
+                      >
+                        <b className="tag">
+                          {done.includes(i) ? <CheckCircle2 /> : "0" + (i + 1)}{" "}
+                          / 07
+                        </b>
+                        <h3>
+                          {v}
+                          <ArrowRight />
+                        </h3>
+                        <span>{goal}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+              {page === "Visualizer" && (
+                <Lab
+                  key={index}
+                  {...{ index, t, done, initial }}
+                  choose={(i) => {
+                    select(3);
+                    lesson(i);
+                  }}
+                  finish={() => finish([...done, index])}
+                />
+              )}
+              {["Inventory", "Findings", "Remediation"].includes(page) &&
+                (p ? (
+                  <Records
+                    key={page + p.date}
+                    p={p}
+                    mode={page}
+                    edit={edit}
+                    t={t}
+                  />
+                ) : (
+                  <div className="panel pad">
+                    <Boxes />
+                    <h2>No active inventory</h2>
+                    <p>
+                      Choose a sanitized file or try a fictional sample. File
+                      contents stay in this browser.
+                    </p>
+                    {upload}
+                  </div>
+                ))}
+              {page === "Reports" && <Reports p={p} index={index} />}
+              {page === "Projects" && (
+                <>
+                  <p>
+                    Snapshots persist in this browser only. Open a project to
+                    restore a copy, or compare a baseline with the active
+                    inventory.
+                  </p>
+                  {base && p && (
+                    <Comparison key={base.name + base.date} a={base} b={p} />
+                  )}
+                  {!saved.length && <p>No saved snapshots.</p>}
+                  {saved.map((s) => (
+                    <div className="line" key={s.id}>
+                      <div>
+                        <b>{s.name}</b>
+                        <small>
+                          {s.format} · {s.count} ·{" "}
+                          {new Date(s.date).toLocaleString()}
+                        </small>
+                      </div>
+                      <div className="row">
+                        <button onClick={() => load(s.id)}>Open</button>
+                        <button
+                          disabled={s.format !== p?.format}
+                          onClick={() => load(s.id, true)}
+                        >
+                          Compare
+                        </button>
+                        <button title="Delete" onClick={() => remove(s.id)}>
+                          <Trash2 />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {!!saved.length && (
+                    <button onClick={() => remove()}>
+                      Delete all snapshots
+                    </button>
+                  )}
+                </>
+              )}
+              {["Trust center", "Documentation"].includes(page) && (
+                <Guide trust={page === "Trust center"} />
+              )}
+              {page === "Settings" && (
+                <section className="panel pad">
+                  <h3>{t("Appearance")}</h3>
+                  <div className="row">
+                    {["dark", "light", "system"].map((v) => (
+                      <button
+                        key={v}
+                        aria-pressed={theme === v}
+                        onClick={() => mode(v)}
+                      >
+                        <Monitor />
+                        {v}
+                      </button>
+                    ))}
+                  </div>
+                  <h3>{t("Language")}</h3>
+                  {locale}
+                  <p>
+                    Navigation, introduction and core actions are localized.
+                    Technical content and lessons are in English.
+                  </p>
+                  <h3>Offline access</h3>
+                  <p>
+                    {offline
+                      ? "Application assets ready for offline use."
+                      : "Requires a production build on HTTPS or localhost and a supported browser."}{" "}
+                    Imported files are excluded from the application cache.
+                  </p>
+                  {local}
+                </section>
+              )}
+              {page === "Overview" && !!saved.length && (
+                <>
+                  <h2>Recent snapshots</h2>
+                  {saved.slice(0, 3).map((s) => (
+                    <button
+                      className="path"
+                      key={s.id}
+                      onClick={() => load(s.id)}
+                    >
+                      {s.name} · {new Date(s.date).toLocaleString()}
+                    </button>
+                  ))}
+                </>
+              )}
+            </main>
+          </div>
+        </div>
+      )}
+      {file !== false && (
+        <Importer
+          t={t}
+          file={file || undefined}
+          close={() => importing(false)}
+          accept={(data, name) => {
+            if (replace({ ...data, name, reviews: {}, date: Date.now() })) {
+              importing(false);
+              go("Inventory");
+            }
+          }}
+        />
+      )}
+    </div>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

@@ -1,21 +1,26 @@
 {
   "name": "attack-path-visualizer",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node postbuild.mjs",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test test.mjs"
+    "test": "node --experimental-strip-types --test test.mjs",
+    "start": "node serve.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^6.0.2",
+    "@fontsource/ibm-plex-mono": "^6.0.2",
     "lucide-react": "^0.383.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "saxes": "^6.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/react": "^18.3.33",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.2.1",

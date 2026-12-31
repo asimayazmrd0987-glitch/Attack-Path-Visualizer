@@ -1,9 +1,12 @@
 import { parse } from "./parser";
 self.onmessage = async ({ data }: MessageEvent<File>) => {
   try {
-    if (data.size > 8 * 1024 * 1024) throw Error();
+    if (data.size > 8388608)
+      throw Error("File exceeds 8 MiB. Choose a smaller export.");
     self.postMessage(parse(await data.text()));
-  } catch {
-    self.postMessage(null);
+  } catch (e) {
+    self.postMessage({
+      error: e instanceof Error ? e.message : "Cannot read this file.",
+    });
   }
 };
